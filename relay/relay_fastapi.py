@@ -70,6 +70,10 @@ def load_pwa_html() -> str:
     return "<!doctype html><html><body><h3>tmux-pocket relay running (pwa/index.html not found)</h3></body></html>"
 
 
+def is_valid_session_name(s: Any) -> bool:
+    return isinstance(s, str) and 0 < len(s) <= 64 and all(ord(c) >= 32 for c in s)
+
+
 class RelayStore:
     """Thread-safe in-memory state store mirroring Cloudflare Durable Object PocketRelayDO."""
 
@@ -84,6 +88,7 @@ class RelayStore:
             node = {
                 "node_id": nid,
                 "active_session": "0",
+                "available_sessions": list(ALLOWED_SESSIONS),
                 "viewer_online_until": 0.0,
                 "agent_last_seen": 0.0,
                 "sessions": {
@@ -101,9 +106,17 @@ class RelayStore:
             node = self._get_node_unlocked(node_id)
             node["agent_last_seen"] = now
 
+            avail = body.get("available_sessions")
+            if isinstance(avail, list):
+                clean_list = [str(x) for x in avail if is_valid_session_name(str(x))][:32]
+                if clean_list:
+                    node["available_sessions"] = clean_list
+                    if node["active_session"] not in clean_list:
+                        node["active_session"] = clean_list[0]
+
             sess = str(body.get("session", node["active_session"]))
             screen_enc = body.get("screen_enc")
-            if isinstance(screen_enc, str) and len(screen_enc) > 0:
+            if is_valid_session_name(sess) and isinstance(screen_enc, str) and len(screen_enc) > 0:
                 if sess not in node["sessions"]:
                     node["sessions"][sess] = {"screen_enc": "", "updated_at": 0.0, "seq": 0}
                 entry = node["sessions"][sess]
@@ -120,6 +133,7 @@ class RelayStore:
                 "viewer_online": viewer_online,
                 "viewer_online_until": node["viewer_online_until"],
                 "active_session": node["active_session"],
+                "available_sessions": node["available_sessions"],
                 "poll_interval": 0.8 if viewer_online else 8.0,
                 "commands": commands,
             }
@@ -129,7 +143,7 @@ class RelayStore:
         with self._lock:
             node = self._get_node_unlocked(node_id)
             req_session = body.get("active_session")
-            if isinstance(req_session, str) and req_session in ALLOWED_SESSIONS:
+            if is_valid_session_name(req_session):
                 node["active_session"] = req_session
             if body.get("extend_viewer", True) is not False:
                 node["viewer_online_until"] = now + VIEWER_TTL_SECONDS
@@ -144,6 +158,7 @@ class RelayStore:
                 "server_time": now,
                 "node_id": node["node_id"],
                 "active_session": node["active_session"],
+                "available_sessions": node["available_sessions"],
                 "viewer_online_until": node["viewer_online_until"],
                 "agent_last_seen": last_seen,
                 "agent_online": last_seen > 0 and (now - last_seen) < AGENT_ONLINE_THRESHOLD_SECONDS,
@@ -157,16 +172,17 @@ class RelayStore:
     def client_session(self, node_id: str, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         now = time.time()
         target = str(body.get("active_session", "0"))
-        if target not in ALLOWED_SESSIONS:
+        if not is_valid_session_name(target):
             return 400, {"ok": False, "error": "invalid session"}
         with self._lock:
             node = self._get_node_unlocked(node_id)
             node["active_session"] = target
             node["viewer_online_until"] = now + VIEWER_TTL_SECONDS
-            sess = node["sessions"][target]
+            sess = node["sessions"].get(target, {"screen_enc": "", "updated_at": 0.0, "seq": 0})
             return 200, {
                 "ok": True,
                 "active_session": node["active_session"],
+                "available_sessions": node["available_sessions"],
                 "viewer_online_until": node["viewer_online_until"],
                 "screen_enc": sess["screen_enc"],
                 "screen_seq": sess["seq"],
@@ -179,7 +195,7 @@ class RelayStore:
             session = str(body.get("session", node["active_session"]))
             cmd_type = str(body.get("type", ""))
             payload_enc = str(body.get("payload_enc", ""))
-            if session not in ALLOWED_SESSIONS:
+            if not is_valid_session_name(session):
                 return 400, {"ok": False, "error": "invalid session"}
             if cmd_type not in ("text", "key") or not payload_enc:
                 return 400, {"ok": False, "error": "invalid command payload"}

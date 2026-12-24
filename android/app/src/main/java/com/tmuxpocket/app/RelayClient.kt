@@ -12,6 +12,7 @@ import java.net.URLEncoder
 
 data class PollResult(
     val activeSession: String,
+    val availableSessions: List<String>,
     val agentOnline: Boolean,
     val agentLagMs: Long,
     val screenEnc: String,
@@ -62,8 +63,18 @@ class RelayClient(
             put("extend_viewer", extendViewer)
         }
         val res = postJson("/api/client/poll", req)
+        val availArr = res.optJSONArray("available_sessions")
+        val avail = buildList {
+            if (availArr != null) {
+                for (i in 0 until availArr.length()) {
+                    val s = availArr.optString(i, "").trim()
+                    if (s.isNotEmpty()) add(s)
+                }
+            }
+        }
         return PollResult(
             activeSession = res.optString("active_session", activeSession),
+            availableSessions = avail,
             agentOnline = res.optBoolean("agent_online", false),
             agentLagMs = res.optLong("agent_lag_ms", 0L),
             screenEnc = res.optString("screen_enc", ""),

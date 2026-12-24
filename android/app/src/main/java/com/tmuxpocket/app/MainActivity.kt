@@ -109,7 +109,9 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     val scope = rememberCoroutineScope()
 
     var config by remember { mutableStateOf(store.load()) }
+    var availableSessions by remember { mutableStateOf(listOf("0", "1", "2", "3")) }
     var activeSession by remember { mutableStateOf("0") }
+    var wrapMode by remember { mutableStateOf(true) }
     var screenText by remember {
         mutableStateOf("点击左上角配置 Relay URL、Node ID、Token 与 E2E PSK 即可连接。")
     }
@@ -161,6 +163,12 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             errorBanner = null
             agentOnline = res.agentOnline
             agentLagMs = res.agentLagMs
+            if (res.availableSessions.isNotEmpty() && res.availableSessions != availableSessions) {
+                availableSessions = res.availableSessions
+                if (activeSession !in availableSessions) {
+                    activeSession = availableSessions.first()
+                }
+            }
             if (res.screenEnc.isNotEmpty()) {
                 if (res.screenSeq != lastSeq || lastSeq == -1L) {
                     val plain = withContext(Dispatchers.Default) { e2e.decryptText(res.screenEnc) }
@@ -296,25 +304,29 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             }
 
             Row(
-                modifier = Modifier.weight(0.56f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .weight(0.56f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
             ) {
-                listOf("0", "1", "2", "3").forEach { sess ->
+                availableSessions.forEach { sess ->
                     val active = sess == activeSession
                     Surface(
                         modifier = Modifier
-                            .weight(1f)
                             .height(40.dp)
                             .clickable { switchSession(sess) },
                         shape = RoundedCornerShape(10.dp),
                         color = if (active) AccentBlue.copy(alpha = 0.16f) else Surface2Color,
                         border = BorderStroke(1.dp, if (active) AccentBlue else BorderColor)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 13.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
                                 text = sess,
                                 color = if (active) AccentBlue else TextMuted,
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -343,16 +355,19 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 .fillMaxWidth()
                 .background(BgColor)
         ) {
+            val hScroll = rememberScrollState()
             SelectionContainer {
                 Text(
                     text = screenText,
                     color = Color(0xFFD0D7DE),
                     fontFamily = FontFamily.Monospace,
                     fontSize = config.fontSizeSp.sp,
-                    lineHeight = (config.fontSizeSp * 1.42f).sp,
+                    lineHeight = (config.fontSizeSp * 1.38f).sp,
+                    softWrap = wrapMode,
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(scrollState)
+                        .then(if (!wrapMode) Modifier.horizontalScroll(hScroll) else Modifier)
                         .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 36.dp)
                 )
             }
@@ -408,6 +423,9 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                     cm.setPrimaryClip(ClipData.newPlainText("tmux-pocket-reply", reply))
                     Toast.makeText(context, "已复制最新回复（共 ${reply.length} 字）", Toast.LENGTH_SHORT).show()
                 }
+            }
+            QuickPill(label = if (wrapMode) "横滑看表" else "自动折行") {
+                wrapMode = !wrapMode
             }
             QuickPill(
                 label = "y + 回车",

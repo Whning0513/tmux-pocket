@@ -70,6 +70,10 @@ function checkAuth(request, env) {
   return constantTimeEq(header.slice(7).trim(), expected);
 }
 
+function isValidSessionName(s) {
+  return typeof s === "string" && s.length > 0 && s.length <= 64 && !/[\x00-\x1f]/.test(s);
+}
+
 export class PocketRelayDO {
   constructor(state, env) {
     this.state = state;
@@ -84,6 +88,7 @@ export class PocketRelayDO {
       node = {
         node_id: id,
         active_session: "0",
+        available_sessions: ["0", "1", "2", "3"],
         viewer_online_until: 0,
         agent_last_seen: 0,
         sessions: {
@@ -109,8 +114,18 @@ export class PocketRelayDO {
       const body = await request.json().catch(() => ({}));
       node.agent_last_seen = now;
 
+      if (Array.isArray(body.available_sessions)) {
+        const cleanList = body.available_sessions.map((x) => String(x)).filter(isValidSessionName).slice(0, 32);
+        if (cleanList.length > 0) {
+          node.available_sessions = cleanList;
+          if (!cleanList.includes(node.active_session)) {
+            node.active_session = cleanList[0];
+          }
+        }
+      }
+
       const sess = String(body.session ?? node.active_session);
-      if (typeof body.screen_enc === "string" && body.screen_enc.length > 0) {
+      if (isValidSessionName(sess) && typeof body.screen_enc === "string" && body.screen_enc.length > 0) {
         if (!node.sessions[sess]) {
           node.sessions[sess] = { screen_enc: "", updated_at: 0, seq: 0 };
         }
@@ -128,6 +143,7 @@ export class PocketRelayDO {
         viewer_online: viewerOnline,
         viewer_online_until: node.viewer_online_until,
         active_session: node.active_session,
+        available_sessions: node.available_sessions,
         poll_interval: viewerOnline ? 0.8 : 8.0,
         commands,
       });
@@ -135,7 +151,7 @@ export class PocketRelayDO {
 
     if (request.method === "POST" && url.pathname === "/api/client/poll") {
       const body = await request.json().catch(() => ({}));
-      if (typeof body.active_session === "string" && ["0", "1", "2", "3"].includes(body.active_session)) {
+      if (isValidSessionName(body.active_session)) {
         node.active_session = body.active_session;
       }
       if (body.extend_viewer !== false) {
@@ -148,6 +164,7 @@ export class PocketRelayDO {
         server_time: now,
         node_id: node.node_id,
         active_session: node.active_session,
+        available_sessions: node.available_sessions,
         viewer_online_until: node.viewer_online_until,
         agent_last_seen: node.agent_last_seen,
         agent_online: node.agent_last_seen > 0 && now - node.agent_last_seen < AGENT_ONLINE_THRESHOLD_SECONDS,
@@ -162,7 +179,7 @@ export class PocketRelayDO {
     if (request.method === "POST" && url.pathname === "/api/client/session") {
       const body = await request.json().catch(() => ({}));
       const target = String(body.active_session ?? "0");
-      if (!["0", "1", "2", "3"].includes(target)) {
+      if (!isValidSessionName(target)) {
         return jsonResponse({ ok: false, error: "invalid session" }, 400);
       }
       node.active_session = target;
@@ -171,6 +188,7 @@ export class PocketRelayDO {
       return jsonResponse({
         ok: true,
         active_session: node.active_session,
+        available_sessions: node.available_sessions,
         viewer_online_until: node.viewer_online_until,
         screen_enc: sess.screen_enc,
         screen_seq: sess.seq,
@@ -182,7 +200,7 @@ export class PocketRelayDO {
       const session = String(body.session ?? node.active_session);
       const type = String(body.type ?? "");
       const payloadEnc = String(body.payload_enc ?? "");
-      if (!["0", "1", "2", "3"].includes(session)) {
+      if (!isValidSessionName(session)) {
         return jsonResponse({ ok: false, error: "invalid session" }, 400);
       }
       if (!["text", "key"].includes(type) || !payloadEnc) {

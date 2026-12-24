@@ -22,7 +22,7 @@
       --green: #3fb950;
       --yellow: #d29922;
       --red: #f85149;
-      --term-font-size: 13px;
+      --term-font-size: 12px;
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -106,19 +106,25 @@
     }
 
     .tabs {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      display: flex;
+      align-items: center;
       gap: 6px;
       flex: 1;
-      max-width: 220px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      justify-content: flex-end;
     }
+    .tabs::-webkit-scrollbar { display: none; }
     .tab-btn {
+      min-width: 42px;
       height: 38px;
+      padding: 0 11px;
+      flex-shrink: 0;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text-muted);
-      font-size: 16px;
+      font-size: 14px;
       font-weight: 700;
       cursor: pointer;
       transition: all 0.12s;
@@ -161,11 +167,17 @@
       overflow-wrap: anywhere;
       font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: var(--term-font-size);
-      line-height: 1.42;
+      line-height: 1.38;
       color: #d0d7de;
       user-select: text;
       -webkit-user-select: text;
       -webkit-overflow-scrolling: touch;
+    }
+    .terminal.nowrap {
+      overflow-x: auto;
+      white-space: pre;
+      word-break: normal;
+      overflow-wrap: normal;
     }
 
     .fab-bottom {
@@ -425,6 +437,7 @@
     <!-- 3. Quick-Action Pill Bar -->
     <div class="quickbar">
       <button id="btnCopyReply" class="pill primary" type="button">复制最新回复</button>
+      <button id="btnWrapToggle" class="pill" type="button">横滑看表</button>
       <button class="pill confirm" data-key="y_enter" type="button">y + 回车</button>
       <button class="pill danger" data-key="C-c" type="button">Ctrl+C</button>
       <button class="pill" data-key="Escape" type="button">Esc</button>
@@ -762,10 +775,12 @@
 
     let config = loadConfig();
     let cipher = config.psk ? new E2ECipher(config.psk) : null;
+    let availableSessions = ["0", "1", "2", "3"];
     let activeSession = "0";
     let currentScreenText = "";
     let lastSeq = -1;
     let autoStick = true;
+    let wrapMode = true;
     let lastRenewMs = 0;
     let pollTimer = null;
     let toastTimer = null;
@@ -823,10 +838,22 @@
 
     elFabBottom.addEventListener("click", scrollToBottom);
 
-    function updateTabsUI() {
-      document.querySelectorAll("#sessionTabs .tab-btn").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.session === activeSession);
+    function renderSessionTabs() {
+      const box = document.getElementById("sessionTabs");
+      box.innerHTML = "";
+      availableSessions.forEach((sess) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tab-btn" + (sess === activeSession ? " active" : "");
+        btn.dataset.session = sess;
+        btn.textContent = sess;
+        btn.addEventListener("click", () => switchSession(sess));
+        box.appendChild(btn);
       });
+    }
+
+    function updateTabsUI() {
+      renderSessionTabs();
     }
 
     function updateHeaderMeta(online, lagMs) {
@@ -878,6 +905,17 @@
         });
         setBanner("");
         updateHeaderMeta(Boolean(data.agent_online), Number(data.agent_lag_ms || 0));
+
+        if (Array.isArray(data.available_sessions) && data.available_sessions.length > 0) {
+          const nextKey = data.available_sessions.join("\u0000");
+          if (nextKey !== availableSessions.join("\u0000")) {
+            availableSessions = data.available_sessions.map(String);
+            if (!availableSessions.includes(activeSession)) {
+              activeSession = availableSessions[0];
+            }
+            renderSessionTabs();
+          }
+        }
 
         if (data.screen_enc) {
           if (data.screen_seq !== lastSeq || currentScreenText === "") {
@@ -973,8 +1011,12 @@
     }
 
     // Event bindings
-    document.querySelectorAll("#sessionTabs .tab-btn").forEach((btn) => {
-      btn.addEventListener("click", () => switchSession(btn.dataset.session));
+    renderSessionTabs();
+
+    document.getElementById("btnWrapToggle").addEventListener("click", (e) => {
+      wrapMode = !wrapMode;
+      elTerminal.classList.toggle("nowrap", !wrapMode);
+      e.currentTarget.textContent = wrapMode ? "横滑看表" : "自动折行";
     });
 
     document.querySelectorAll(".quickbar .pill[data-key]").forEach((btn) => {

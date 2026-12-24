@@ -26,6 +26,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import signal
 import socket
 import struct
@@ -178,9 +179,56 @@ class E2ECipher:
 # ---------------------------------------------------------------------------
 
 
+_LONG_RULE_RE = re.compile(r"^([ \t]*)([─━═\-–—_=~]{28,})([ \t]*)$")
+
+
 def _tmux_target(session: str) -> str:
     """Exact tmux session target (=name:) to avoid matching window index of another session."""
     return f"={session}:"
+
+
+def list_tmux_sessions() -> List[str]:
+    """Return currently running tmux session names in order."""
+    try:
+        proc = subprocess.run(
+            ["tmux", "list-sessions", "-F", "#{session_name}"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return []
+        return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    except Exception:
+        return []
+
+
+def clean_pane_text(raw: str) -> str:
+    """Normalize wide-terminal tmux captures for crisp mobile rendering."""
+    out: List[str] = []
+    blank_run = 0
+    for line in raw.replace("\r\n", "\n").split("\n"):
+        s = line.rstrip()
+        if not s:
+            blank_run += 1
+            if blank_run <= 2:
+                out.append("")
+            continue
+        blank_run = 0
+        m = _LONG_RULE_RE.match(s)
+        if m:
+            ch = m.group(2)[0]
+            out.append(f"{m.group(1)}{ch * 28}")
+        else:
+            out.append(s)
+    # Trim leading/trailing empty lines
+    while out and not out[0]:
+        out.pop(0)
+    while out and not out[-1]:
+        out.pop()
+    return "\n".join(out)
 
 
 def capture_tmux_pane(session: str, lines: int = 400) -> str:
@@ -212,7 +260,7 @@ def capture_tmux_pane(session: str, lines: int = 400) -> str:
         ):
             return f"[Session {session} 未运行]"
         return f"[Session {session} 未运行]\n({err})" if err else f"[Session {session} 未运行]"
-    return proc.stdout
+    return clean_pane_text(proc.stdout)
 
 
 def send_tmux_command(session: str, cmd_type: str, payload: str) -> Tuple[bool, str]:
@@ -293,16 +341,30 @@ class TmuxPocketAgent:
         self.node_id = node_id
         self.relay_token = relay_token
         self.cipher = E2ECipher(e2e_psk)
-        self.sessions = sessions or ["0", "1", "2", "3"]
+        self.sessions = sessions  # None or ["*"] means auto-discover all running tmux sessions
         self.capture_lines = capture_lines
         self.active_poll = active_poll
         self.idle_poll = idle_poll
         self.http_timeout = http_timeout
 
-        self.active_session = self.sessions[0]
+        discovered = self._current_sessions()
+        self.active_session = discovered[0] if discovered else "0"
         self.viewer_online = False
         self._running = True
         self._consecutive_errors = 0
+
+    def _current_sessions(self) -> List[str]:
+        if self.sessions and self.sessions != ["*"]:
+            return list(self.sessions)
+        live = list_tmux_sessions()
+        return live if live else ["0", "1", "2", "3"]
+
+    def _is_session_allowed(self, session: str) -> bool:
+        if not session or len(session) > 64 or any(ord(c) < 32 for c in session):
+            return False
+        if self.sessions and self.sessions != ["*"]:
+            return session in self.sessions
+        return True
 
     def stop(self) -> None:
         self._running = False
@@ -330,7 +392,7 @@ class TmuxPocketAgent:
             cmd_type = str(item.get("type", ""))
             payload_enc = item.get("payload_enc", "")
 
-            if session not in self.sessions:
+            if not self._is_session_allowed(session):
                 logging.warning("Ignoring command %s for disallowed session %r", cmd_id, session)
                 continue
             try:
@@ -364,15 +426,19 @@ class TmuxPocketAgent:
 
         Returns (viewer_online, next_sleep_seconds, commands_executed).
         """
-        body: dict = {"session": self.active_session}
+        available = self._current_sessions()
+        body: dict = {
+            "session": self.active_session,
+            "available_sessions": available,
+        }
         if self.viewer_online or force_capture:
             screen_text = capture_tmux_pane(self.active_session, self.capture_lines)
             body["screen_enc"] = self.cipher.encrypt_text(screen_text)
 
         resp = self._post_sync(body)
         new_active = str(resp.get("active_session", self.active_session))
-        session_changed = new_active in self.sessions and new_active != self.active_session
-        if new_active in self.sessions:
+        session_changed = self._is_session_allowed(new_active) and new_active != self.active_session
+        if self._is_session_allowed(new_active):
             self.active_session = new_active
 
         was_online = self.viewer_online
@@ -395,7 +461,7 @@ class TmuxPocketAgent:
             "tmux-pocket agent started | node_id=%s | relay=%s | sessions=%s",
             self.node_id,
             self.relay_url,
-            ",".join(self.sessions),
+            ",".join(self._current_sessions()),
         )
         next_sleep = 0.0
         while self._running:
@@ -439,7 +505,8 @@ def main() -> int:
     relay_token = os.environ.get("RELAY_TOKEN", "").strip()
     e2e_psk = os.environ.get("E2E_PSK", "").strip()
     node_id = os.environ.get("NODE_ID", "").strip() or socket.gethostname()
-    sessions = [s.strip() for s in os.environ.get("SESSIONS", "0,1,2,3").split(",") if s.strip()]
+    raw_sessions = os.environ.get("SESSIONS", "*").strip()
+    sessions = ["*"] if raw_sessions in ("", "*") else [s.strip() for s in raw_sessions.split(",") if s.strip()]
     capture_lines = int(os.environ.get("CAPTURE_LINES", "400"))
     active_poll = float(os.environ.get("ACTIVE_POLL", "0.8"))
     idle_poll = float(os.environ.get("IDLE_POLL", "8.0"))
