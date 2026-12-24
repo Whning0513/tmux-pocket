@@ -10,6 +10,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+data class ScreenSnapshot(
+    val screenEnc: String,
+    val seq: Long,
+)
+
 data class PollResult(
     val activeSession: String,
     val availableSessions: List<String>,
@@ -18,6 +23,7 @@ data class PollResult(
     val screenEnc: String,
     val screenSeq: Long,
     val pendingCmds: Int,
+    val allScreens: Map<String, ScreenSnapshot> = emptyMap(),
 )
 
 class RelayClient(
@@ -57,10 +63,11 @@ class RelayClient(
         }
     }
 
-    suspend fun poll(activeSession: String, extendViewer: Boolean): PollResult {
+    suspend fun poll(activeSession: String, extendViewer: Boolean, includeAll: Boolean = false): PollResult {
         val req = JSONObject().apply {
             put("active_session", activeSession)
             put("extend_viewer", extendViewer)
+            if (includeAll) put("include_all", true)
         }
         val res = postJson("/api/client/poll", req)
         val availArr = res.optJSONArray("available_sessions")
@@ -72,6 +79,19 @@ class RelayClient(
                 }
             }
         }
+        val allMap = mutableMapOf<String, ScreenSnapshot>()
+        val allObj = res.optJSONObject("all_screens")
+        if (allObj != null) {
+            val keys = allObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val item = allObj.optJSONObject(k) ?: continue
+                val enc = item.optString("screen_enc", "")
+                if (enc.isNotEmpty()) {
+                    allMap[k] = ScreenSnapshot(enc, item.optLong("seq", 0L))
+                }
+            }
+        }
         return PollResult(
             activeSession = res.optString("active_session", activeSession),
             availableSessions = avail,
@@ -80,6 +100,7 @@ class RelayClient(
             screenEnc = res.optString("screen_enc", ""),
             screenSeq = res.optLong("screen_seq", 0L),
             pendingCmds = res.optInt("pending_cmds", 0),
+            allScreens = allMap,
         )
     }
 

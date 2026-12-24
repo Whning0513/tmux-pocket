@@ -28,11 +28,7 @@ object ReplyExtractor {
         return if (s <= e) lines.subList(s, e + 1) else emptyList()
     }
 
-    fun extractLatestReply(rawText: String, customRegex: String? = null): String {
-        if (rawText.isEmpty()) return ""
-        val lines = AnsiParser.stripAnsi(rawText).replace("\r\n", "\n").split("\n").map { it.trimEnd() }
-
-        // Step 1: Strip bottom blank lines, decoration bars, status footers, and empty prompt
+    fun findContentEndIndex(lines: List<String>): Int {
         var endIdx = lines.lastIndex
         while (endIdx >= 0) {
             val line = lines[endIdx]
@@ -48,6 +44,24 @@ object ReplyExtractor {
             }
             break
         }
+        return endIdx
+    }
+
+    fun extractFromLineToEnd(rawText: String, startLineIdx: Int): String {
+        if (rawText.isEmpty()) return ""
+        val lines = AnsiParser.stripAnsi(rawText).replace("\r\n", "\n").split("\n").map { it.trimEnd() }
+        val endIdx = findContentEndIndex(lines)
+        val from = startLineIdx.coerceIn(0, maxOf(0, endIdx))
+        if (endIdx < from) return ""
+        return trimEdgeBlankLines(lines.subList(from, endIdx + 1)).joinToString("\n")
+    }
+
+    fun extractLatestReply(rawText: String, customRegex: String? = null): String {
+        if (rawText.isEmpty()) return ""
+        val lines = AnsiParser.stripAnsi(rawText).replace("\r\n", "\n").split("\n").map { it.trimEnd() }
+
+        // Step 1: Strip bottom blank lines, decoration bars, status footers, and empty prompt
+        val endIdx = findContentEndIndex(lines)
         if (endIdx < 0) return ""
 
         // Custom regex override

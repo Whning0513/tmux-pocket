@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0d1117" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>tmux-pocket</title>
+  <title>tmux-pocket v1.3</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <style>
@@ -52,8 +52,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
+      gap: 6px;
+      padding: 7px 8px;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
@@ -62,25 +62,25 @@
     .node-btn {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       min-width: 0;
-      max-width: 44%;
-      padding: 7px 10px;
+      max-width: 34%;
+      padding: 6px 8px;
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 10px;
       color: var(--text);
-      font-size: 13px;
+      font-size: 12px;
       cursor: pointer;
+      flex-shrink: 0;
     }
 
     .status-dot {
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--text-muted);
       flex-shrink: 0;
-      transition: background 0.2s;
     }
     .status-dot.online { background: var(--green); box-shadow: 0 0 6px var(--green); }
     .status-dot.stale { background: var(--yellow); }
@@ -98,35 +98,44 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 110px;
+      max-width: 82px;
     }
     .node-lag {
       font-size: 10px;
       color: var(--text-muted);
     }
 
-    .tabs {
+    .tabs-area {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       flex: 1;
-      overflow-x: auto;
-      scrollbar-width: none;
+      min-width: 0;
       justify-content: flex-end;
     }
-    .tabs::-webkit-scrollbar { display: none; }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+      flex: 1;
+      max-width: 300px;
+    }
+
     .tab-btn {
-      min-width: 42px;
-      height: 38px;
-      padding: 0 11px;
-      flex-shrink: 0;
+      min-height: 42px;
+      padding: 3px 4px;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text-muted);
-      font-size: 14px;
-      font-weight: 700;
       cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1.1;
+      overflow: hidden;
       transition: all 0.12s;
     }
     .tab-btn.active {
@@ -134,8 +143,36 @@
       border-color: var(--accent);
       color: var(--accent);
     }
+    .tab-num {
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .tab-sub {
+      font-size: 9px;
+      color: var(--text-muted);
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 1px;
+    }
+    .tab-btn.active .tab-sub { color: #a5d6ff; }
 
-    /* 2. Terminal Plain-Text View */
+    .page-btn {
+      height: 42px;
+      padding: 0 8px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .page-btn:active { transform: scale(0.95); }
+
+    /* 2. Terminal View */
     .term-wrap {
       position: relative;
       flex: 1;
@@ -147,7 +184,7 @@
 
     .banner {
       display: none;
-      padding: 8px 12px;
+      padding: 6px 12px;
       font-size: 12px;
       background: rgba(248, 81, 73, 0.16);
       color: #ffa198;
@@ -159,25 +196,82 @@
     .terminal {
       flex: 1;
       margin: 0;
-      padding: 10px 10px 28px 10px;
+      padding: 8px 8px 34px 4px;
       overflow-y: auto;
       overflow-x: hidden;
-      white-space: pre-wrap;
-      word-break: break-word;
-      overflow-wrap: anywhere;
       font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: var(--term-font-size);
-      line-height: 1.38;
+      line-height: 1.4;
       color: #d0d7de;
       user-select: text;
       -webkit-user-select: text;
       -webkit-overflow-scrolling: touch;
     }
-    .terminal.nowrap {
-      overflow-x: auto;
+    .terminal.nowrap { overflow-x: auto; }
+
+    .t-line {
+      display: flex;
+      align-items: flex-start;
+      min-height: 1.35em;
+    }
+    .t-gutter {
+      width: 32px;
+      flex-shrink: 0;
+      padding-right: 6px;
+      text-align: right;
+      color: #484f58;
+      font-size: 10px;
+      line-height: 1.65;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: pointer;
+    }
+    .t-gutter:hover, .t-gutter:active {
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .t-content {
+      flex: 1;
+      min-width: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .terminal.nowrap .t-content {
       white-space: pre;
       word-break: normal;
       overflow-wrap: normal;
+    }
+
+    /* Structured Table Block */
+    .term-table-wrap {
+      margin: 6px 4px 8px 32px;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #11161e;
+    }
+    .term-table {
+      border-collapse: collapse;
+      width: max-content;
+      min-width: 100%;
+      font-size: calc(var(--term-font-size) - 0.5px);
+      line-height: 1.35;
+    }
+    .term-table th, .term-table td {
+      border: 1px solid #262c36;
+      padding: 4px 8px;
+      text-align: left;
+      white-space: nowrap;
+      vertical-align: top;
+    }
+    .term-table th {
+      background: #1b222c;
+      color: #e6edf3;
+      font-weight: 700;
+    }
+    .term-table tr:nth-child(even) td {
+      background: rgba(255, 255, 255, 0.02);
     }
 
     .fab-bottom {
@@ -200,12 +294,53 @@
     }
     .fab-bottom.show { display: inline-flex; }
 
+    /* Phrases Drawer */
+    .phrases-drawer {
+      display: none;
+      max-height: 220px;
+      overflow-y: auto;
+      padding: 8px 10px;
+      background: #12171f;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .phrases-drawer.open { display: block; }
+    .phrase-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .phrase-send {
+      flex: 1;
+      text-align: left;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12.5px;
+      cursor: pointer;
+      line-height: 1.3;
+    }
+    .phrase-send:active { border-color: var(--accent); }
+    .phrase-fill {
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--accent);
+      font-size: 11px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
     /* 3. Quick-Action Pill Bar */
     .quickbar {
       display: flex;
       align-items: center;
-      gap: 7px;
-      padding: 8px 10px;
+      gap: 6px;
+      padding: 7px 10px;
       background: var(--surface);
       border-top: 1px solid var(--border);
       overflow-x: auto;
@@ -216,13 +351,13 @@
 
     .pill {
       flex-shrink: 0;
-      height: 34px;
-      padding: 0 12px;
+      height: 33px;
+      padding: 0 11px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
@@ -246,6 +381,11 @@
       border-color: rgba(248, 81, 73, 0.55);
       color: #ff7b72;
     }
+    .pill.active-pill {
+      background: rgba(210, 153, 34, 0.18);
+      border-color: var(--yellow);
+      color: #e3b341;
+    }
 
     /* 4. Bottom Input Area */
     .inputbar {
@@ -267,7 +407,7 @@
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-size: 15px;
+      font-size: 14px;
       line-height: 1.35;
       font-family: inherit;
       resize: none;
@@ -287,7 +427,6 @@
       cursor: pointer;
       flex-shrink: 0;
     }
-    .send-btn:active { opacity: 0.85; }
 
     /* Toast */
     .toast {
@@ -310,12 +449,9 @@
       max-width: 90vw;
       text-align: center;
     }
-    .toast.show {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-    /* Settings Modal */
+    /* Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -329,8 +465,8 @@
 
     .modal {
       width: 100%;
-      max-width: 520px;
-      max-height: 88dvh;
+      max-width: 560px;
+      max-height: 90dvh;
       overflow-y: auto;
       background: var(--surface);
       border-top: 1px solid var(--border);
@@ -341,7 +477,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
     .modal-title { font-size: 16px; font-weight: 700; margin: 0; }
     .modal-close {
@@ -353,36 +489,47 @@
       cursor: pointer;
     }
 
-    .field { margin-bottom: 12px; }
+    .field { margin-bottom: 11px; }
     .field label {
       display: block;
       font-size: 12px;
       color: var(--text-muted);
-      margin-bottom: 5px;
+      margin-bottom: 4px;
     }
-    .field input {
+    .field input, .field textarea, .field select {
       width: 100%;
-      padding: 10px 12px;
+      padding: 9px 11px;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-size: 14px;
+      font-size: 13.5px;
+      font-family: inherit;
       outline: none;
     }
-    .field input:focus { border-color: var(--accent); }
-    .field-hint {
-      font-size: 11px;
-      color: var(--text-muted);
-      margin-top: 4px;
+    .field input:focus, .field textarea:focus { border-color: var(--accent); }
+    .field-hint { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+
+    .alias-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    .alias-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .alias-key {
+      width: 24px;
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--accent);
+      text-align: center;
+      flex-shrink: 0;
     }
 
-    .node-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 6px;
-    }
+    .node-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
     .chip {
       padding: 4px 10px;
       border-radius: 999px;
@@ -406,6 +553,28 @@
       font-weight: 700;
       cursor: pointer;
     }
+
+    /* Desktop / Wide-Screen Adaptation */
+    @media (min-width: 820px) {
+      :root { --term-font-size: 13.5px; }
+      body { display: flex; justify-content: center; background: #090d13; }
+      .app {
+        width: 100%;
+        max-width: 1320px;
+        border-left: 1px solid var(--border);
+        border-right: 1px solid var(--border);
+        box-shadow: 0 0 40px rgba(0, 0, 0, 0.45);
+      }
+      .topbar { padding: 9px 16px; }
+      .node-btn { max-width: 260px; }
+      .node-name { max-width: 180px; }
+      .tabs { max-width: 520px; }
+      .terminal { padding: 12px 16px 34px 10px; }
+      .quickbar { padding: 8px 16px; }
+      .inputbar { padding: 10px 16px 12px 16px; }
+      .modal-backdrop { align-items: center; }
+      .modal { border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; }
+    }
   </style>
 </head>
 <body>
@@ -419,24 +588,26 @@
           <span id="lagLabel" class="node-lag">点击设置</span>
         </span>
       </button>
-      <div class="tabs" id="sessionTabs">
-        <button class="tab-btn active" data-session="0" type="button">0</button>
-        <button class="tab-btn" data-session="1" type="button">1</button>
-        <button class="tab-btn" data-session="2" type="button">2</button>
-        <button class="tab-btn" data-session="3" type="button">3</button>
+      <div class="tabs-area">
+        <div class="tabs" id="sessionTabs"></div>
+        <button id="pageBtn" class="page-btn" type="button" title="翻页 0-3 / 4-7">4-7▸</button>
       </div>
     </header>
 
-    <!-- 2. Terminal Plain-Text View -->
+    <!-- 2. Terminal View -->
     <main class="term-wrap">
       <div id="errorBanner" class="banner"></div>
-      <pre id="terminal" class="terminal">点击左上角配置 Relay URL、Node ID、Token 与 E2E PSK 即可连接。</pre>
+      <div id="terminal" class="terminal">点击左上角配置连接链接即可使用。</div>
       <button id="fabBottom" class="fab-bottom" type="button">↓ 回到底部</button>
     </main>
+
+    <!-- Phrases Drawer -->
+    <div id="phrasesDrawer" class="phrases-drawer"></div>
 
     <!-- 3. Quick-Action Pill Bar -->
     <div class="quickbar">
       <button id="btnCopyReply" class="pill primary" type="button">复制最新回复</button>
+      <button id="btnPhrases" class="pill" type="button">惯用语</button>
       <button id="btnWrapToggle" class="pill" type="button">横滑看表</button>
       <button class="pill confirm" data-key="y_enter" type="button">y + 回车</button>
       <button class="pill danger" data-key="C-c" type="button">Ctrl+C</button>
@@ -448,7 +619,7 @@
 
     <!-- 4. Bottom Input Area -->
     <div class="inputbar">
-      <textarea id="cmdInput" class="input-box" rows="1" placeholder="输入指令或语音转文字..." autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+      <textarea id="cmdInput" class="input-box" rows="1" placeholder="输入指令或语音转文字（桌面端 Enter 发送 / Shift+Enter 换行）..." autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       <button id="sendBtn" class="send-btn" type="button">发送</button>
     </div>
   </div>
@@ -459,7 +630,7 @@
   <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal">
       <div class="modal-header">
-        <h2 class="modal-title">连接与切片设置</h2>
+        <h2 class="modal-title">连接、小标题与惯用语设置 (v1.3)</h2>
         <button id="closeSettings" class="modal-close" type="button">关闭</button>
       </div>
       <div class="field">
@@ -472,7 +643,7 @@
       </div>
       <div class="field">
         <label for="cfgNodeId">Node ID</label>
-        <input id="cfgNodeId" type="text" placeholder="gpu-node-1" />
+        <input id="cfgNodeId" type="text" placeholder="ubuntu" />
         <div id="nodeChips" class="node-chips"></div>
       </div>
       <div class="field">
@@ -484,13 +655,28 @@
         <input id="cfgPsk" type="password" placeholder="与服务器 tmux_agent.py 一致" />
       </div>
       <div class="field">
-        <label for="cfgRegex">自定义“复制最新回复”切分正则（可选）</label>
-        <input id="cfgRegex" type="text" placeholder="留空使用默认规则（适配 Claude / Codex / Gemini CLI）" />
-        <div class="field-hint">匹配到该正则的最后一行之后的内容将被提取复制。</div>
+        <label>会话恒常小标题（也可长按/右键顶栏 Tab 修改）</label>
+        <div id="aliasGrid" class="alias-grid"></div>
       </div>
       <div class="field">
-        <label for="cfgFontSize">终端字号: <span id="fontSizeVal">13</span>px</label>
-        <input id="cfgFontSize" type="range" min="11" max="18" step="1" value="13" />
+        <label for="cfgPollSec">自动刷新间隔</label>
+        <select id="cfgPollSec">
+          <option value="2">2 秒（高频）</option>
+          <option value="5" selected>5 秒（推荐，省流不卡）</option>
+          <option value="10">10 秒（超省流）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="cfgPhrases">个人惯用语（每行一条）</label>
+        <textarea id="cfgPhrases" rows="5"></textarea>
+      </div>
+      <div class="field">
+        <label for="cfgRegex">自定义“复制最新回复”切分正则（可选）</label>
+        <input id="cfgRegex" type="text" placeholder="留空使用默认规则" />
+      </div>
+      <div class="field">
+        <label for="cfgFontSize">终端字号: <span id="fontSizeVal">12</span>px</label>
+        <input id="cfgFontSize" type="range" min="11" max="18" step="1" value="12" />
       </div>
       <button id="saveSettings" class="save-btn" type="button">保存并连接</button>
     </div>
@@ -647,7 +833,7 @@
     }
 
     // =========================================================================
-    // 2. ANSI Color Renderer & "Copy Latest Reply" Slicing Algorithm
+    // 2. ANSI Color Renderer, Table Parser & "Copy Latest Reply" Algorithm
     // =========================================================================
     const ANSI_CSI_RE = /\x1b\[([0-9;?]*)([ -/]*[@-~])/g;
     const ANSI_16 = [
@@ -750,14 +936,10 @@
       return s <= e ? lines.slice(s, e + 1) : [];
     }
 
-    function extractLatestReply(rawText, customRegexStr) {
-      if (!rawText) return "";
-      const lines = stripAnsi(rawText).replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/\s+$/, ""));
-
-      // Step 1: Strip bottom blank lines, decoration bars, status footers, and empty prompt
-      let endIdx = lines.length - 1;
+    function findContentEndIndex(plainLines) {
+      let endIdx = plainLines.length - 1;
       while (endIdx >= 0) {
-        const line = lines[endIdx];
+        const line = plainLines[endIdx];
         if (
           line.trim() === "" ||
           DECORATION_RE.test(line) ||
@@ -770,9 +952,24 @@
         }
         break;
       }
+      return endIdx;
+    }
+
+    function extractFromLineToEnd(rawText, startLineIdx) {
+      if (!rawText) return "";
+      const lines = stripAnsi(rawText).replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/\s+$/, ""));
+      const endIdx = findContentEndIndex(lines);
+      const from = Math.max(0, Math.min(startLineIdx, endIdx));
+      if (endIdx < from) return "";
+      return trimEdgeBlankLines(lines.slice(from, endIdx + 1)).join("\n");
+    }
+
+    function extractLatestReply(rawText, customRegexStr) {
+      if (!rawText) return "";
+      const lines = stripAnsi(rawText).replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/\s+$/, ""));
+      const endIdx = findContentEndIndex(lines);
       if (endIdx < 0) return "";
 
-      // Custom regex override
       if (customRegexStr && customRegexStr.trim() !== "") {
         try {
           const customRe = new RegExp(customRegexStr.trim());
@@ -784,12 +981,9 @@
               return trimEdgeBlankLines(slice).join("\n");
             }
           }
-        } catch (_) {
-          // Invalid custom regex: fall back to default rules
-        }
+        } catch (_) {}
       }
 
-      // Priority 1: </think>
       for (let i = endIdx; i >= 0; i--) {
         const idx = lines[i].toLowerCase().lastIndexOf("</think>");
         if (idx !== -1) {
@@ -800,7 +994,6 @@
         }
       }
 
-      // Priority 2: "Thought for ..." / "Thinking..."
       for (let i = endIdx; i >= 0; i--) {
         if (THOUGHT_END_RE.test(lines[i])) {
           const cleaned = trimEdgeBlankLines(lines.slice(i + 1, endIdx + 1));
@@ -808,7 +1001,6 @@
         }
       }
 
-      // Priority 3: Bullet output block (⏺ / ●)
       for (let i = endIdx; i >= 0; i--) {
         if (BULLET_START_RE.test(lines[i])) {
           const firstLine = lines[i].replace(BULLET_START_RE, "");
@@ -817,7 +1009,6 @@
         }
       }
 
-      // Priority 4: Previous user input prompt (> ... / ❯ ...)
       for (let i = endIdx; i >= 0; i--) {
         if (USER_INPUT_RE.test(lines[i])) {
           const cleaned = trimEdgeBlankLines(lines.slice(i + 1, endIdx + 1));
@@ -828,10 +1019,89 @@
       return trimEdgeBlankLines(lines.slice(0, endIdx + 1)).join("\n");
     }
 
+    // Structured table detector for Unicode (│/┼) and Markdown (|) tables
+    const TABLE_SEP_RE = /^[\s┌┐└┘├┤┬┴┼╭╮╰╯─━═|+\-:]+$/;
+    function isTableDataLine(plain) {
+      const pipeCount = (plain.match(/[│|]/g) || []).length;
+      return pipeCount >= 2;
+    }
+    function isTableBorderLine(plain) {
+      return /[┼├┤┬┴]/.test(plain) && TABLE_SEP_RE.test(plain) || (/^[\s|:-]+$/.test(plain) && plain.includes("|") && plain.includes("-"));
+    }
+    function splitTableCells(rawLine) {
+      let s = rawLine.trim();
+      if (s.startsWith("│") || s.startsWith("|")) s = s.slice(1);
+      if (s.endsWith("│") || s.endsWith("|")) s = s.slice(0, -1);
+      return s.split(/[│|]/).map((c) => c.trim());
+    }
+
+    function renderTerminalBlocks(rawText) {
+      const lines = rawText.replace(/\r\n/g, "\n").split("\n");
+      const plainLines = lines.map((l) => stripAnsi(l));
+      let html = "";
+      let i = 0;
+
+      while (i < lines.length) {
+        // Detect contiguous table block (>=2 data rows or data + border)
+        if (isTableDataLine(plainLines[i]) || isTableBorderLine(plainLines[i])) {
+          let j = i;
+          let dataRows = 0;
+          let hasBorder = false;
+          while (j < lines.length && (isTableDataLine(plainLines[j]) || isTableBorderLine(plainLines[j]))) {
+            if (isTableBorderLine(plainLines[j])) hasBorder = true;
+            else dataRows++;
+            j++;
+          }
+          if (dataRows >= 2 && (hasBorder || dataRows >= 3)) {
+            const parsedRows = [];
+            let headerIdx = -1;
+            for (let k = i; k < j; k++) {
+              if (isTableBorderLine(plainLines[k])) {
+                if (parsedRows.length === 1 && headerIdx === -1) headerIdx = 0;
+                continue;
+              }
+              parsedRows.push(splitTableCells(lines[k]));
+            }
+            if (parsedRows.length >= 2) {
+              const cols = Math.max(...parsedRows.map((r) => r.length));
+              html += `<div class="term-table-wrap"><table class="term-table">`;
+              parsedRows.forEach((row, rIdx) => {
+                const tag = (rIdx === 0 && (headerIdx === 0 || parsedRows.length >= 2)) ? "th" : "td";
+                html += "<tr>";
+                for (let c = 0; c < cols; c++) {
+                  html += `<${tag}>${ansiToHtml(row[c] || "")}</${tag}>`;
+                }
+                html += "</tr>";
+              });
+              html += "</table></div>";
+              i = j;
+              continue;
+            }
+          }
+        }
+
+        const lineHtml = ansiToHtml(lines[i]) || "&nbsp;";
+        html += `<div class="t-line"><span class="t-gutter" data-line="${i}" title="点击从第 ${i + 1} 行复制到末尾">${i + 1}</span><span class="t-content">${lineHtml}</span></div>`;
+        i++;
+      }
+      return html;
+    }
+
     // =========================================================================
-    // 3. App State, Storage & UI Logic
+    // 3. App State, Storage, Caching, Selection Lock & UI Logic
     // =========================================================================
     const STORAGE_KEY = "tmux_pocket_config_v1";
+    const DEFAULT_PHRASES = [
+      "继续",
+      "总结一下目前进展、排队情况和卡点",
+      "目前无人值守能跑到大概什么时候（UTC+8）？我最晚什么时候来看不会空转？",
+      "预计还要多久？",
+      "有没有需要我裁决的地方？",
+      "检查一下 GPU 4567 占用和磁盘/内存余量",
+      "留意空出来的 GPU，有机会就抢过来，任务结束也不要松卡",
+      "写一份交接手册记叙当前进展和下一步，放在显眼位置",
+      "把当前结果整理并推送到合适的 GitHub 分支，告诉我链接",
+    ];
 
     function loadConfig() {
       try {
@@ -842,8 +1112,11 @@
           token: saved.token || "",
           psk: saved.psk || "",
           customRegex: saved.customRegex || "",
-          fontSize: Number(saved.fontSize) || 13,
+          fontSize: Number(saved.fontSize) || 12,
+          pollSec: Number(saved.pollSec) || 5,
           recentNodes: Array.isArray(saved.recentNodes) ? saved.recentNodes : [],
+          aliases: saved.aliases && typeof saved.aliases === "object" ? saved.aliases : {},
+          phrases: Array.isArray(saved.phrases) && saved.phrases.length > 0 ? saved.phrases : [...DEFAULT_PHRASES],
         };
       } catch (_) {
         return {
@@ -852,8 +1125,11 @@
           token: "",
           psk: "",
           customRegex: "",
-          fontSize: 13,
+          fontSize: 12,
+          pollSec: 5,
           recentNodes: [],
+          aliases: {},
+          phrases: [...DEFAULT_PHRASES],
         };
       }
     }
@@ -864,13 +1140,15 @@
 
     let config = loadConfig();
     let cipher = config.psk ? new E2ECipher(config.psk) : null;
-    let availableSessions = ["0", "1", "2", "3"];
+    let availableSessions = ["0", "1", "2", "3", "4", "5", "6", "7"];
+    let tabPage = 0; // 0 -> 0..3, 1 -> 4..7, ...
     let activeSession = "0";
-    let currentScreenText = "";
-    let lastSeq = -1;
+    let screenCache = new Map(); // session -> { text, seq, scrollTop }
+    let hasPreloadedAll = false;
     let autoStick = true;
     let wrapMode = true;
-    let lastRenewMs = 0;
+    let isPointerSelecting = false;
+    let deferredRender = false;
     let pollTimer = null;
     let toastTimer = null;
 
@@ -883,6 +1161,7 @@
     const elCmdInput = document.getElementById("cmdInput");
     const elToast = document.getElementById("toast");
     const elModal = document.getElementById("settingsModal");
+    const elDrawer = document.getElementById("phrasesDrawer");
 
     function showToast(msg) {
       elToast.textContent = msg;
@@ -892,13 +1171,8 @@
     }
 
     function setBanner(msg) {
-      if (msg) {
-        elBanner.textContent = msg;
-        elBanner.classList.add("show");
-      } else {
-        elBanner.textContent = "";
-        elBanner.classList.remove("show");
-      }
+      elBanner.textContent = msg || "";
+      elBanner.classList.toggle("show", Boolean(msg));
     }
 
     function applyFontSize(px) {
@@ -906,7 +1180,7 @@
     }
 
     function isNearBottom() {
-      return elTerminal.scrollHeight - elTerminal.scrollTop - elTerminal.clientHeight < 48;
+      return elTerminal.scrollHeight - elTerminal.scrollTop - elTerminal.clientHeight < 56;
     }
 
     function scrollToBottom() {
@@ -915,7 +1189,32 @@
       elFabBottom.classList.remove("show");
     }
 
+    function isUserSelecting() {
+      if (isPointerSelecting) return true;
+      const sel = window.getSelection();
+      return Boolean(sel && sel.toString().length > 0);
+    }
+
+    elTerminal.addEventListener("pointerdown", () => { isPointerSelecting = true; });
+    window.addEventListener("pointerup", () => {
+      if (isPointerSelecting) {
+        isPointerSelecting = false;
+        if (deferredRender && !isUserSelecting()) {
+          deferredRender = false;
+          renderActiveSession(false);
+        }
+      }
+    });
+    document.addEventListener("selectionchange", () => {
+      if (deferredRender && !isUserSelecting()) {
+        deferredRender = false;
+        renderActiveSession(false);
+      }
+    });
+
     elTerminal.addEventListener("scroll", () => {
+      const entry = screenCache.get(activeSession);
+      if (entry) entry.scrollTop = elTerminal.scrollTop;
       if (isNearBottom()) {
         autoStick = true;
         elFabBottom.classList.remove("show");
@@ -925,24 +1224,139 @@
       }
     });
 
+    // Click line-number gutter -> copy from that line to end
+    elTerminal.addEventListener("click", async (e) => {
+      const gutter = e.target.closest(".t-gutter");
+      if (!gutter) return;
+      const lineIdx = Number(gutter.dataset.line);
+      const entry = screenCache.get(activeSession);
+      if (!entry || !entry.text) return;
+      const sliced = extractFromLineToEnd(entry.text, lineIdx);
+      if (!sliced) {
+        showToast("该行下方无有效内容");
+        return;
+      }
+      const ok = await copyToClipboard(sliced);
+      showToast(ok ? `已从第 ${lineIdx + 1} 行复制到末尾（共 ${sliced.length} 字）` : "剪贴板写入失败");
+    });
+
     elFabBottom.addEventListener("click", scrollToBottom);
+
+    function renderActiveSession(restoreSavedScroll) {
+      if (isUserSelecting()) {
+        deferredRender = true;
+        return;
+      }
+      const entry = screenCache.get(activeSession);
+      const shouldStick = !restoreSavedScroll && (autoStick || isNearBottom());
+      if (entry && entry.text) {
+        elTerminal.innerHTML = renderTerminalBlocks(entry.text);
+        if (restoreSavedScroll && typeof entry.scrollTop === "number") {
+          elTerminal.scrollTop = entry.scrollTop;
+          autoStick = isNearBottom();
+          elFabBottom.classList.toggle("show", !autoStick);
+        } else if (shouldStick) {
+          requestAnimationFrame(scrollToBottom);
+        }
+      } else {
+        elTerminal.innerHTML = `<div class="t-line"><span class="t-gutter">·</span><span class="t-content">[等待节点 ${escapeHtml(config.nodeId)} 推送 Session ${escapeHtml(activeSession)} 画面...]</span></div>`;
+      }
+    }
+
+    function editSessionAlias(sess) {
+      const cur = config.aliases[sess] || "";
+      const next = prompt(`设置 Session ${sess} 的恒常小标题（留空清除）：`, cur);
+      if (next === null) return;
+      const trimmed = next.trim();
+      if (trimmed) config.aliases[sess] = trimmed;
+      else delete config.aliases[sess];
+      saveConfig(config);
+      renderSessionTabs();
+    }
 
     function renderSessionTabs() {
       const box = document.getElementById("sessionTabs");
+      const pageBtn = document.getElementById("pageBtn");
+      const totalPages = Math.max(1, Math.ceil(availableSessions.length / 4));
+      if (tabPage >= totalPages) tabPage = 0;
+      const start = tabPage * 4;
+      const slice = availableSessions.slice(start, start + 4);
+
       box.innerHTML = "";
-      availableSessions.forEach((sess) => {
+      slice.forEach((sess) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "tab-btn" + (sess === activeSession ? " active" : "");
-        btn.dataset.session = sess;
-        btn.textContent = sess;
-        btn.addEventListener("click", () => switchSession(sess));
+        const alias = config.aliases[sess] || "";
+        btn.innerHTML = `<span class="tab-num">${escapeHtml(sess)}</span><span class="tab-sub">${escapeHtml(alias)}</span>`;
+
+        let pressTimer = null;
+        let longPressed = false;
+        btn.addEventListener("pointerdown", () => {
+          longPressed = false;
+          pressTimer = setTimeout(() => {
+            longPressed = true;
+            editSessionAlias(sess);
+          }, 550);
+        });
+        btn.addEventListener("pointerup", () => clearTimeout(pressTimer));
+        btn.addEventListener("pointerleave", () => clearTimeout(pressTimer));
+        btn.addEventListener("contextmenu", (ev) => {
+          ev.preventDefault();
+          editSessionAlias(sess);
+        });
+        btn.addEventListener("click", () => {
+          if (!longPressed) switchSession(sess);
+        });
         box.appendChild(btn);
       });
+
+      if (totalPages > 1) {
+        const nextPage = (tabPage + 1) % totalPages;
+        const nStart = nextPage * 4;
+        const nEnd = Math.min(availableSessions.length - 1, nStart + 3);
+        pageBtn.style.display = "inline-block";
+        pageBtn.textContent = `${availableSessions[nStart]}-${availableSessions[nEnd]}▸`;
+      } else {
+        pageBtn.style.display = "none";
+      }
     }
 
-    function updateTabsUI() {
+    document.getElementById("pageBtn").addEventListener("click", () => {
+      const totalPages = Math.max(1, Math.ceil(availableSessions.length / 4));
+      tabPage = (tabPage + 1) % totalPages;
       renderSessionTabs();
+    });
+
+    function renderPhrasesDrawer() {
+      elDrawer.innerHTML = "";
+      (config.phrases || DEFAULT_PHRASES).forEach((p) => {
+        const row = document.createElement("div");
+        row.className = "phrase-row";
+        const sendBtn = document.createElement("button");
+        sendBtn.type = "button";
+        sendBtn.className = "phrase-send";
+        sendBtn.textContent = p;
+        sendBtn.addEventListener("click", () => {
+          elDrawer.classList.remove("open");
+          document.getElementById("btnPhrases").classList.remove("active-pill");
+          sendCommand("text", p);
+        });
+        const fillBtn = document.createElement("button");
+        fillBtn.type = "button";
+        fillBtn.className = "phrase-fill";
+        fillBtn.textContent = "填入";
+        fillBtn.addEventListener("click", () => {
+          elCmdInput.value = p;
+          autoResizeInput();
+          elCmdInput.focus();
+          elDrawer.classList.remove("open");
+          document.getElementById("btnPhrases").classList.remove("active-pill");
+        });
+        row.appendChild(sendBtn);
+        row.appendChild(fillBtn);
+        elDrawer.appendChild(row);
+      });
     }
 
     function updateHeaderMeta(online, lagMs) {
@@ -953,7 +1367,7 @@
         return;
       }
       if (online) {
-        elStatusDot.classList.add(lagMs < 5000 ? "online" : "stale");
+        elStatusDot.classList.add(lagMs < 12000 ? "online" : "stale");
         elLagLabel.textContent = lagMs < 1000 ? `${Math.max(1, Math.round(lagMs))}ms` : `${(lagMs / 1000).toFixed(1)}s`;
       } else {
         elStatusDot.classList.add("offline");
@@ -966,11 +1380,7 @@
       const url = `${base}${path}?node_id=${encodeURIComponent(config.nodeId || "default")}`;
       const headers = { "Content-Type": "application/json" };
       if (config.token) headers["Authorization"] = `Bearer ${config.token}`;
-      const res = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-      });
+      const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
       if (!res.ok) {
         const text = await res.text().catch(() => "");
         throw new Error(`HTTP ${res.status}${text ? ": " + text.slice(0, 80) : ""}`);
@@ -978,47 +1388,59 @@
       return res.json();
     }
 
-    async function pollOnce(forceRenew = false) {
+    async function pollOnce(requestAll = false) {
       if (!config.psk || !cipher) {
         updateHeaderMeta(false, 0);
         return;
       }
-      const now = Date.now();
-      const shouldRenew = forceRenew || now - lastRenewMs >= 5000;
-      if (shouldRenew) lastRenewMs = now;
-
       try {
         const data = await apiFetch("/api/client/poll", {
           active_session: activeSession,
-          extend_viewer: shouldRenew,
+          extend_viewer: true,
+          include_all: requestAll || !hasPreloadedAll,
         });
         setBanner("");
         updateHeaderMeta(Boolean(data.agent_online), Number(data.agent_lag_ms || 0));
 
         if (Array.isArray(data.available_sessions) && data.available_sessions.length > 0) {
-          const nextKey = data.available_sessions.join("\u0000");
-          if (nextKey !== availableSessions.join("\u0000")) {
-            availableSessions = data.available_sessions.map(String);
-            if (!availableSessions.includes(activeSession)) {
-              activeSession = availableSessions[0];
-            }
+          const nextList = data.available_sessions.map(String);
+          if (nextList.join("\u0000") !== availableSessions.join("\u0000")) {
+            availableSessions = nextList;
             renderSessionTabs();
           }
         }
 
-        if (data.screen_enc) {
-          if (data.screen_seq !== lastSeq || currentScreenText === "") {
-            const plain = await cipher.decryptText(data.screen_enc);
-            currentScreenText = plain;
-            lastSeq = data.screen_seq;
-            const shouldStick = autoStick || isNearBottom();
-            elTerminal.innerHTML = ansiToHtml(plain || `[Session ${activeSession} 暂无输出]`);
-            if (shouldStick) {
-              requestAnimationFrame(scrollToBottom);
+        // Preload all sessions returned in batch
+        if (data.all_screens && typeof data.all_screens === "object") {
+          const entries = Object.entries(data.all_screens);
+          if (entries.length > 0) hasPreloadedAll = true;
+          for (const [sess, item] of entries) {
+            if (!item || !item.screen_enc) continue;
+            const prev = screenCache.get(sess);
+            if (!prev || prev.seq !== item.seq) {
+              const plain = await cipher.decryptText(item.screen_enc);
+              screenCache.set(sess, { text: plain, seq: item.seq, scrollTop: prev ? prev.scrollTop : undefined });
+              if (sess === activeSession) {
+                renderActiveSession(false);
+              }
             }
           }
-        } else if (lastSeq === -1) {
-          elTerminal.textContent = `[等待节点 ${config.nodeId} 推送 Session ${activeSession} 画面...]`;
+        }
+
+        // Active session update (only decrypt/render when seq actually changed)
+        if (data.screen_enc) {
+          const prev = screenCache.get(activeSession);
+          if (!prev || prev.seq !== data.screen_seq) {
+            const plain = await cipher.decryptText(data.screen_enc);
+            screenCache.set(activeSession, {
+              text: plain,
+              seq: data.screen_seq,
+              scrollTop: prev ? prev.scrollTop : undefined,
+            });
+            renderActiveSession(false);
+          }
+        } else if (!screenCache.has(activeSession)) {
+          renderActiveSession(false);
         }
       } catch (err) {
         setBanner(err.message || String(err));
@@ -1029,10 +1451,11 @@
     function schedulePoll() {
       clearTimeout(pollTimer);
       if (document.hidden) return;
+      const intervalMs = Math.max(1500, (Number(config.pollSec) || 5) * 1000);
       pollTimer = setTimeout(async () => {
         await pollOnce(false);
         schedulePoll();
-      }, 1000);
+      }, intervalMs);
     }
 
     document.addEventListener("visibilitychange", () => {
@@ -1044,16 +1467,31 @@
     });
 
     async function switchSession(session) {
+      if (session === activeSession) return;
+      const prevEntry = screenCache.get(activeSession);
+      if (prevEntry) prevEntry.scrollTop = elTerminal.scrollTop;
+
       activeSession = session;
-      lastSeq = -1;
-      currentScreenText = "";
-      updateTabsUI();
-      elTerminal.textContent = `[正在切换到 Session ${session}...]`;
+      const idx = availableSessions.indexOf(session);
+      if (idx >= 0) tabPage = Math.floor(idx / 4);
+      renderSessionTabs();
+
+      // Instant render from local cache (zero blanking!)
+      renderActiveSession(true);
+
       if (!config.psk || !cipher) return;
       try {
-        lastRenewMs = Date.now();
-        await apiFetch("/api/client/session", { active_session: session });
-        await pollOnce(true);
+        const res = await apiFetch("/api/client/session", { active_session: session });
+        if (res.screen_enc) {
+          const cached = screenCache.get(session);
+          if (!cached || cached.seq !== res.screen_seq) {
+            const plain = await cipher.decryptText(res.screen_enc);
+            screenCache.set(session, { text: plain, seq: res.screen_seq, scrollTop: cached ? cached.scrollTop : undefined });
+            if (activeSession === session) renderActiveSession(false);
+          }
+        }
+        // Trigger a quick follow-up refresh so agent captures fresh pane if stale
+        setTimeout(() => pollOnce(false), 900);
       } catch (err) {
         setBanner(err.message || String(err));
       }
@@ -1062,19 +1500,18 @@
     async function sendCommand(type, payload) {
       if (!config.psk || !cipher) {
         openSettings();
-        showToast("请先配置 E2E_PSK");
+        showToast("请先配置连接链接");
         return;
       }
       try {
         const payloadEnc = await cipher.encryptText(payload);
-        lastRenewMs = Date.now();
         await apiFetch("/api/client/command", {
           session: activeSession,
           type,
           payload_enc: payloadEnc,
         });
         showToast(type === "text" ? "已发送指令" : `已发送按键: ${payload}`);
-        setTimeout(() => pollOnce(false), 350);
+        setTimeout(() => pollOnce(false), 1100);
       } catch (err) {
         showToast("发送失败: " + (err.message || err));
       }
@@ -1100,12 +1537,16 @@
     }
 
     // Event bindings
-    renderSessionTabs();
-
     document.getElementById("btnWrapToggle").addEventListener("click", (e) => {
       wrapMode = !wrapMode;
       elTerminal.classList.toggle("nowrap", !wrapMode);
       e.currentTarget.textContent = wrapMode ? "横滑看表" : "自动折行";
+    });
+
+    document.getElementById("btnPhrases").addEventListener("click", (e) => {
+      const open = elDrawer.classList.toggle("open");
+      e.currentTarget.classList.toggle("active-pill", open);
+      if (open) renderPhrasesDrawer();
     });
 
     document.querySelectorAll(".quickbar .pill[data-key]").forEach((btn) => {
@@ -1113,17 +1554,14 @@
     });
 
     document.getElementById("btnCopyReply").addEventListener("click", async () => {
-      const reply = extractLatestReply(currentScreenText, config.customRegex);
+      const entry = screenCache.get(activeSession);
+      const reply = extractLatestReply(entry ? entry.text : "", config.customRegex);
       if (!reply) {
         showToast("当前画面无可提取的回复内容");
         return;
       }
       const ok = await copyToClipboard(reply);
-      if (ok) {
-        showToast(`已复制最新回复（共 ${reply.length} 字）`);
-      } else {
-        showToast("剪贴板写入失败，请长按手动复制");
-      }
+      showToast(ok ? `已复制最新回复（共 ${reply.length} 字）` : "剪贴板写入失败，请点行标复制");
     });
 
     function autoResizeInput() {
@@ -1145,6 +1583,23 @@
 
     document.getElementById("sendBtn").addEventListener("click", handleSendText);
 
+    // Desktop keyboard shortcuts
+    elCmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.innerWidth >= 820) {
+        e.preventDefault();
+        handleSendText();
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.altKey && e.key >= "1" && e.key <= "8") {
+        const idx = Number(e.key) - 1;
+        if (idx < availableSessions.length) {
+          e.preventDefault();
+          switchSession(availableSessions[idx]);
+        }
+      }
+    });
+
     // Settings Modal
     function renderNodeChips() {
       const box = document.getElementById("nodeChips");
@@ -1162,27 +1617,38 @@
       });
     }
 
+    function renderAliasInputs() {
+      const grid = document.getElementById("aliasGrid");
+      grid.innerHTML = "";
+      availableSessions.slice(0, 8).forEach((s) => {
+        const div = document.createElement("div");
+        div.className = "alias-item";
+        div.innerHTML = `<span class="alias-key">${escapeHtml(s)}</span><input type="text" data-alias="${escapeHtml(s)}" placeholder="小标题" value="${escapeHtml(config.aliases[s] || "")}" />`;
+        grid.appendChild(div);
+      });
+    }
+
     function openSettings() {
+      document.getElementById("cfgQuickLink").value = "";
       document.getElementById("cfgRelayUrl").value = config.relayUrl || window.location.origin;
       document.getElementById("cfgNodeId").value = config.nodeId || "default";
       document.getElementById("cfgToken").value = config.token || "";
       document.getElementById("cfgPsk").value = config.psk || "";
+      document.getElementById("cfgPollSec").value = String(config.pollSec || 5);
+      document.getElementById("cfgPhrases").value = (config.phrases || DEFAULT_PHRASES).join("\n");
       document.getElementById("cfgRegex").value = config.customRegex || "";
-      document.getElementById("cfgFontSize").value = String(config.fontSize || 13);
-      document.getElementById("fontSizeVal").textContent = String(config.fontSize || 13);
+      document.getElementById("cfgFontSize").value = String(config.fontSize || 12);
+      document.getElementById("fontSizeVal").textContent = String(config.fontSize || 12);
       renderNodeChips();
+      renderAliasInputs();
       elModal.classList.add("open");
     }
 
-    function closeSettings() {
-      elModal.classList.remove("open");
-    }
+    function closeSettings() { elModal.classList.remove("open"); }
 
     document.getElementById("nodeBtn").addEventListener("click", openSettings);
     document.getElementById("closeSettings").addEventListener("click", closeSettings);
-    elModal.addEventListener("click", (e) => {
-      if (e.target === elModal) closeSettings();
-    });
+    elModal.addEventListener("click", (e) => { if (e.target === elModal) closeSettings(); });
 
     document.getElementById("cfgQuickLink").addEventListener("input", (e) => {
       const raw = e.target.value.trim();
@@ -1210,27 +1676,43 @@
       const nodeId = document.getElementById("cfgNodeId").value.trim() || "default";
       const token = document.getElementById("cfgToken").value.trim();
       const psk = document.getElementById("cfgPsk").value.trim();
+      const pollSec = Number(document.getElementById("cfgPollSec").value) || 5;
       const customRegex = document.getElementById("cfgRegex").value.trim();
-      const fontSize = Number(document.getElementById("cfgFontSize").value) || 13;
+      const fontSize = Number(document.getElementById("cfgFontSize").value) || 12;
+      const phrases = document.getElementById("cfgPhrases").value
+        .split("\n").map((s) => s.trim()).filter(Boolean);
+
+      const aliases = { ...(config.aliases || {}) };
+      document.querySelectorAll("#aliasGrid input[data-alias]").forEach((inp) => {
+        const k = inp.dataset.alias;
+        const v = inp.value.trim();
+        if (v) aliases[k] = v;
+        else delete aliases[k];
+      });
 
       const recent = [nodeId, ...(config.recentNodes || []).filter((x) => x !== nodeId)].slice(0, 8);
-      config = { relayUrl, nodeId, token, psk, customRegex, fontSize, recentNodes: recent };
+      config = {
+        relayUrl, nodeId, token, psk, pollSec, customRegex, fontSize,
+        recentNodes: recent, aliases,
+        phrases: phrases.length ? phrases : [...DEFAULT_PHRASES],
+      };
       saveConfig(config);
       applyFontSize(fontSize);
       cipher = psk ? new E2ECipher(psk) : null;
-      lastSeq = -1;
-      currentScreenText = "";
+      screenCache.clear();
+      hasPreloadedAll = false;
+      renderSessionTabs();
+      renderPhrasesDrawer();
       closeSettings();
       showToast("配置已保存");
       pollOnce(true).then(schedulePoll);
     });
 
-    // Register service worker for PWA installability
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
 
-    // Boot: support one-tap client-side #fragment provisioning (never sent over HTTP)
+    // Boot: one-tap #fragment provisioning
     if (window.location.hash && window.location.hash.length > 1) {
       try {
         const hp = new URLSearchParams(window.location.hash.slice(1));
@@ -1256,8 +1738,9 @@
       } catch (_) {}
     }
 
-    applyFontSize(config.fontSize || 13);
-    updateTabsUI();
+    applyFontSize(config.fontSize || 12);
+    renderSessionTabs();
+    renderPhrasesDrawer();
     updateHeaderMeta(false, 0);
     if (!config.psk) {
       openSettings();

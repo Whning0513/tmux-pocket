@@ -1,7 +1,7 @@
 import PWA_HTML from "../pwa/index.html";
 
-const VIEWER_TTL_SECONDS = 15;
-const AGENT_ONLINE_THRESHOLD_SECONDS = 20;
+const VIEWER_TTL_SECONDS = 20;
+const AGENT_ONLINE_THRESHOLD_SECONDS = 25;
 const MAX_QUEUE_LEN = 64;
 
 const MANIFEST_JSON = JSON.stringify({
@@ -88,15 +88,10 @@ export class PocketRelayDO {
       node = {
         node_id: id,
         active_session: "0",
-        available_sessions: ["0", "1", "2", "3"],
+        available_sessions: ["0", "1", "2", "3", "4", "5", "6", "7"],
         viewer_online_until: 0,
         agent_last_seen: 0,
-        sessions: {
-          "0": { screen_enc: "", updated_at: 0, seq: 0 },
-          "1": { screen_enc: "", updated_at: 0, seq: 0 },
-          "2": { screen_enc: "", updated_at: 0, seq: 0 },
-          "3": { screen_enc: "", updated_at: 0, seq: 0 },
-        },
+        sessions: {},
         cmd_queue: [],
       };
       this.nodes.set(id, node);
@@ -124,6 +119,19 @@ export class PocketRelayDO {
         }
       }
 
+      if (body.screens_enc && typeof body.screens_enc === "object") {
+        for (const [k, v] of Object.entries(body.screens_enc)) {
+          if (isValidSessionName(k) && typeof v === "string" && v.length > 0) {
+            if (!node.sessions[k]) {
+              node.sessions[k] = { screen_enc: "", updated_at: 0, seq: 0 };
+            }
+            node.sessions[k].screen_enc = v;
+            node.sessions[k].updated_at = now;
+            node.sessions[k].seq += 1;
+          }
+        }
+      }
+
       const sess = String(body.session ?? node.active_session);
       if (isValidSessionName(sess) && typeof body.screen_enc === "string" && body.screen_enc.length > 0) {
         if (!node.sessions[sess]) {
@@ -144,7 +152,7 @@ export class PocketRelayDO {
         viewer_online_until: node.viewer_online_until,
         active_session: node.active_session,
         available_sessions: node.available_sessions,
-        poll_interval: viewerOnline ? 0.8 : 8.0,
+        poll_interval: viewerOnline ? 5.0 : 8.0,
         commands,
       });
     }
@@ -159,7 +167,7 @@ export class PocketRelayDO {
       }
       const sess = node.sessions[node.active_session] || { screen_enc: "", updated_at: 0, seq: 0 };
       const lagMs = node.agent_last_seen > 0 ? Math.max(0, (now - node.agent_last_seen) * 1000) : 0;
-      return jsonResponse({
+      const resp = {
         ok: true,
         server_time: now,
         node_id: node.node_id,
@@ -173,7 +181,17 @@ export class PocketRelayDO {
         screen_updated_at: sess.updated_at,
         screen_seq: sess.seq,
         pending_cmds: node.cmd_queue.length,
-      });
+      };
+      if (body.include_all) {
+        const allScreens = {};
+        for (const [k, entry] of Object.entries(node.sessions)) {
+          if (entry && entry.screen_enc) {
+            allScreens[k] = { screen_enc: entry.screen_enc, seq: entry.seq };
+          }
+        }
+        resp.all_screens = allScreens;
+      }
+      return jsonResponse(resp);
     }
 
     if (request.method === "POST" && url.pathname === "/api/client/session") {

@@ -340,7 +340,7 @@ class TmuxPocketAgent:
         e2e_psk: str,
         sessions: Optional[List[str]] = None,
         capture_lines: int = 400,
-        active_poll: float = 0.8,
+        active_poll: float = 5.0,
         idle_poll: float = 8.0,
         http_timeout: float = 10.0,
     ) -> None:
@@ -359,12 +359,19 @@ class TmuxPocketAgent:
         self.viewer_online = False
         self._running = True
         self._consecutive_errors = 0
+        self._last_hashes: Dict[str, str] = {}
+        self._need_preload_all = True
 
     def _current_sessions(self) -> List[str]:
+        base = ["0", "1", "2", "3", "4", "5", "6", "7"]
         if self.sessions and self.sessions != ["*"]:
             return list(self.sessions)
         live = list_tmux_sessions()
-        return live if live else ["0", "1", "2", "3"]
+        merged = list(base)
+        for s in live:
+            if s not in merged:
+                merged.append(s)
+        return merged
 
     def _is_session_allowed(self, session: str) -> bool:
         if not session or len(session) > 64 or any(ord(c) < 32 for c in session):
@@ -428,6 +435,14 @@ class TmuxPocketAgent:
                 )
         return executed
 
+    def _capture_if_changed(self, session: str, force: bool = False) -> Optional[str]:
+        screen_text = capture_tmux_pane(session, self.capture_lines)
+        digest = hashlib.sha256(screen_text.encode("utf-8")).hexdigest()
+        if not force and self._last_hashes.get(session) == digest:
+            return None
+        self._last_hashes[session] = digest
+        return self.cipher.encrypt_text(screen_text)
+
     def sync_once(self, force_capture: bool = False) -> Tuple[bool, float, int]:
         """Perform one sync round with the relay.
 
@@ -439,8 +454,21 @@ class TmuxPocketAgent:
             "available_sessions": available,
         }
         if self.viewer_online or force_capture:
-            screen_text = capture_tmux_pane(self.active_session, self.capture_lines)
-            body["screen_enc"] = self.cipher.encrypt_text(screen_text)
+            if self._need_preload_all:
+                screens_enc: Dict[str, str] = {}
+                live_set = set(list_tmux_sessions())
+                targets = [s for s in available if s in live_set or s == self.active_session]
+                for s in targets:
+                    enc = self._capture_if_changed(s, force=True)
+                    if enc:
+                        screens_enc[s] = enc
+                if screens_enc:
+                    body["screens_enc"] = screens_enc
+                self._need_preload_all = False
+            else:
+                enc = self._capture_if_changed(self.active_session, force=force_capture)
+                if enc:
+                    body["screen_enc"] = enc
 
         resp = self._post_sync(body)
         new_active = str(resp.get("active_session", self.active_session))
@@ -450,14 +478,21 @@ class TmuxPocketAgent:
 
         was_online = self.viewer_online
         self.viewer_online = bool(resp.get("viewer_online", False))
+        if not self.viewer_online:
+            self._need_preload_all = True
         commands = resp.get("commands") or []
         executed = self._execute_commands(commands)
 
         # If viewer just woke up, switched session, or sent a command, push a fresh capture soon
-        if self.viewer_online and (not was_online or session_changed):
+        if self.viewer_online and not was_online:
+            self._need_preload_all = True
             return True, 0.05, executed
+        if self.viewer_online and session_changed:
+            return True, 0.1, executed
         if executed > 0:
-            return self.viewer_online, 0.2, executed
+            # Force re-capture soon after command execution
+            self._last_hashes.pop(self.active_session, None)
+            return self.viewer_online, 0.5, executed
 
         if self.viewer_online:
             return True, self.active_poll, 0
@@ -515,7 +550,7 @@ def main() -> int:
     raw_sessions = os.environ.get("SESSIONS", "*").strip()
     sessions = ["*"] if raw_sessions in ("", "*") else [s.strip() for s in raw_sessions.split(",") if s.strip()]
     capture_lines = int(os.environ.get("CAPTURE_LINES", "400"))
-    active_poll = float(os.environ.get("ACTIVE_POLL", "0.8"))
+    active_poll = float(os.environ.get("ACTIVE_POLL", "5.0"))
     idle_poll = float(os.environ.get("IDLE_POLL", "8.0"))
     http_timeout = float(os.environ.get("HTTP_TIMEOUT", "10"))
 

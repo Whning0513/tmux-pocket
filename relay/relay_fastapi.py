@@ -25,10 +25,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-VIEWER_TTL_SECONDS = 15.0
-AGENT_ONLINE_THRESHOLD_SECONDS = 20.0
+VIEWER_TTL_SECONDS = 20.0
+AGENT_ONLINE_THRESHOLD_SECONDS = 25.0
 MAX_QUEUE_LEN = 64
-ALLOWED_SESSIONS = ("0", "1", "2", "3")
+ALLOWED_SESSIONS = ("0", "1", "2", "3", "4", "5", "6", "7")
 
 MANIFEST_JSON = json.dumps(
     {
@@ -114,6 +114,17 @@ class RelayStore:
                     if node["active_session"] not in clean_list:
                         node["active_session"] = clean_list[0]
 
+            screens_enc = body.get("screens_enc")
+            if isinstance(screens_enc, dict):
+                for k, v in screens_enc.items():
+                    ks = str(k)
+                    if is_valid_session_name(ks) and isinstance(v, str) and len(v) > 0:
+                        if ks not in node["sessions"]:
+                            node["sessions"][ks] = {"screen_enc": "", "updated_at": 0.0, "seq": 0}
+                        node["sessions"][ks]["screen_enc"] = v
+                        node["sessions"][ks]["updated_at"] = now
+                        node["sessions"][ks]["seq"] += 1
+
             sess = str(body.get("session", node["active_session"]))
             screen_enc = body.get("screen_enc")
             if is_valid_session_name(sess) and isinstance(screen_enc, str) and len(screen_enc) > 0:
@@ -134,7 +145,7 @@ class RelayStore:
                 "viewer_online_until": node["viewer_online_until"],
                 "active_session": node["active_session"],
                 "available_sessions": node["available_sessions"],
-                "poll_interval": 0.8 if viewer_online else 8.0,
+                "poll_interval": 5.0 if viewer_online else 8.0,
                 "commands": commands,
             }
 
@@ -153,7 +164,7 @@ class RelayStore:
             )
             last_seen = node["agent_last_seen"]
             lag_ms = max(0.0, (now - last_seen) * 1000.0) if last_seen > 0 else 0.0
-            return 200, {
+            resp: Dict[str, Any] = {
                 "ok": True,
                 "server_time": now,
                 "node_id": node["node_id"],
@@ -168,6 +179,13 @@ class RelayStore:
                 "screen_seq": sess["seq"],
                 "pending_cmds": len(node["cmd_queue"]),
             }
+            if body.get("include_all"):
+                resp["all_screens"] = {
+                    k: {"screen_enc": e["screen_enc"], "seq": e["seq"]}
+                    for k, e in node["sessions"].items()
+                    if e.get("screen_enc")
+                }
+            return 200, resp
 
     def client_session(self, node_id: str, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         now = time.time()
