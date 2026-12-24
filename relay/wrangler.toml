@@ -1,0 +1,19 @@
+name = "tmux-pocket-relay"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+[[durable_objects.bindings]]
+name = "POCKET_DO"
+class_name = "PocketRelayDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PocketRelayDO"]
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+# Set secret in production via:
+#   npx wrangler secret put RELAY_TOKEN

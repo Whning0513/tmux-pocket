@@ -1,0 +1,262 @@
+import PWA_HTML from "../pwa/index.html";
+
+const VIEWER_TTL_SECONDS = 15;
+const AGENT_ONLINE_THRESHOLD_SECONDS = 20;
+const MAX_QUEUE_LEN = 64;
+
+const MANIFEST_JSON = JSON.stringify({
+  name: "tmux-pocket",
+  short_name: "tmux-pocket",
+  start_url: "/",
+  display: "standalone",
+  background_color: "#0d1117",
+  theme_color: "#0d1117",
+  icons: [
+    {
+      src: "/icon.svg",
+      sizes: "any",
+      type: "image/svg+xml",
+      purpose: "any maskable",
+    },
+  ],
+});
+
+const SW_JS = `self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", () => {});
+`;
+
+const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="28" fill="#0d1117"/>
+  <rect x="14" y="14" width="100" height="100" rx="18" fill="#161b22" stroke="#58a6ff" stroke-width="6"/>
+  <path d="M36 48 L56 64 L36 80" fill="none" stroke="#3fb950" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="64" y1="80" x2="92" y2="80" stroke="#58a6ff" stroke-width="8" stroke-linecap="round"/>
+</svg>`;
+
+function corsHeaders() {
+  return {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  };
+}
+
+function jsonResponse(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...corsHeaders(),
+    },
+  });
+}
+
+function constantTimeEq(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function checkAuth(request, env) {
+  const expected = (env.RELAY_TOKEN || "").trim();
+  if (!expected) return true;
+  const header = request.headers.get("Authorization") || "";
+  if (!header.startsWith("Bearer ")) return false;
+  return constantTimeEq(header.slice(7).trim(), expected);
+}
+
+export class PocketRelayDO {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.nodes = new Map();
+  }
+
+  getNode(nodeId) {
+    const id = (nodeId || "default").trim() || "default";
+    let node = this.nodes.get(id);
+    if (!node) {
+      node = {
+        node_id: id,
+        active_session: "0",
+        viewer_online_until: 0,
+        agent_last_seen: 0,
+        sessions: {
+          "0": { screen_enc: "", updated_at: 0, seq: 0 },
+          "1": { screen_enc: "", updated_at: 0, seq: 0 },
+          "2": { screen_enc: "", updated_at: 0, seq: 0 },
+          "3": { screen_enc: "", updated_at: 0, seq: 0 },
+        },
+        cmd_queue: [],
+      };
+      this.nodes.set(id, node);
+    }
+    return node;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const nodeId = url.searchParams.get("node_id") || "default";
+    const node = this.getNode(nodeId);
+    const now = Date.now() / 1000;
+
+    if (request.method === "POST" && url.pathname === "/api/agent/sync") {
+      const body = await request.json().catch(() => ({}));
+      node.agent_last_seen = now;
+
+      const sess = String(body.session ?? node.active_session);
+      if (typeof body.screen_enc === "string" && body.screen_enc.length > 0) {
+        if (!node.sessions[sess]) {
+          node.sessions[sess] = { screen_enc: "", updated_at: 0, seq: 0 };
+        }
+        const entry = node.sessions[sess];
+        entry.screen_enc = body.screen_enc;
+        entry.updated_at = now;
+        entry.seq += 1;
+      }
+
+      const commands = node.cmd_queue.splice(0, node.cmd_queue.length);
+      const viewerOnline = now < node.viewer_online_until;
+      return jsonResponse({
+        ok: true,
+        server_time: now,
+        viewer_online: viewerOnline,
+        viewer_online_until: node.viewer_online_until,
+        active_session: node.active_session,
+        poll_interval: viewerOnline ? 0.8 : 8.0,
+        commands,
+      });
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/client/poll") {
+      const body = await request.json().catch(() => ({}));
+      if (typeof body.active_session === "string" && ["0", "1", "2", "3"].includes(body.active_session)) {
+        node.active_session = body.active_session;
+      }
+      if (body.extend_viewer !== false) {
+        node.viewer_online_until = now + VIEWER_TTL_SECONDS;
+      }
+      const sess = node.sessions[node.active_session] || { screen_enc: "", updated_at: 0, seq: 0 };
+      const lagMs = node.agent_last_seen > 0 ? Math.max(0, (now - node.agent_last_seen) * 1000) : 0;
+      return jsonResponse({
+        ok: true,
+        server_time: now,
+        node_id: node.node_id,
+        active_session: node.active_session,
+        viewer_online_until: node.viewer_online_until,
+        agent_last_seen: node.agent_last_seen,
+        agent_online: node.agent_last_seen > 0 && now - node.agent_last_seen < AGENT_ONLINE_THRESHOLD_SECONDS,
+        agent_lag_ms: Math.round(lagMs),
+        screen_enc: sess.screen_enc,
+        screen_updated_at: sess.updated_at,
+        screen_seq: sess.seq,
+        pending_cmds: node.cmd_queue.length,
+      });
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/client/session") {
+      const body = await request.json().catch(() => ({}));
+      const target = String(body.active_session ?? "0");
+      if (!["0", "1", "2", "3"].includes(target)) {
+        return jsonResponse({ ok: false, error: "invalid session" }, 400);
+      }
+      node.active_session = target;
+      node.viewer_online_until = now + VIEWER_TTL_SECONDS;
+      const sess = node.sessions[target] || { screen_enc: "", updated_at: 0, seq: 0 };
+      return jsonResponse({
+        ok: true,
+        active_session: node.active_session,
+        viewer_online_until: node.viewer_online_until,
+        screen_enc: sess.screen_enc,
+        screen_seq: sess.seq,
+      });
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/client/command") {
+      const body = await request.json().catch(() => ({}));
+      const session = String(body.session ?? node.active_session);
+      const type = String(body.type ?? "");
+      const payloadEnc = String(body.payload_enc ?? "");
+      if (!["0", "1", "2", "3"].includes(session)) {
+        return jsonResponse({ ok: false, error: "invalid session" }, 400);
+      }
+      if (!["text", "key"].includes(type) || !payloadEnc) {
+        return jsonResponse({ ok: false, error: "invalid command payload" }, 400);
+      }
+      node.viewer_online_until = now + VIEWER_TTL_SECONDS;
+      if (node.cmd_queue.length >= MAX_QUEUE_LEN) {
+        node.cmd_queue.shift();
+      }
+      const cmd = {
+        id: crypto.randomUUID(),
+        session,
+        type,
+        payload_enc: payloadEnc,
+        created_at: now,
+      };
+      node.cmd_queue.push(cmd);
+      return jsonResponse({
+        ok: true,
+        id: cmd.id,
+        queue_length: node.cmd_queue.length,
+      });
+    }
+
+    return jsonResponse({ ok: false, error: "not found" }, 404);
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: corsHeaders() });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/health") {
+      return jsonResponse({ ok: true, service: "tmux-pocket-relay", runtime: "cloudflare-workers" });
+    }
+
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+      return new Response(PWA_HTML, {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" },
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/manifest.webmanifest") {
+      return new Response(MANIFEST_JSON, {
+        headers: { "Content-Type": "application/manifest+json; charset=utf-8" },
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/sw.js") {
+      return new Response(SW_JS, {
+        headers: { "Content-Type": "application/javascript; charset=utf-8" },
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/icon.svg") {
+      return new Response(ICON_SVG, {
+        headers: { "Content-Type": "image/svg+xml; charset=utf-8" },
+      });
+    }
+
+    if (url.pathname.startsWith("/api/")) {
+      if (!checkAuth(request, env)) {
+        return jsonResponse({ ok: false, error: "unauthorized" }, 401);
+      }
+      // Single Durable Object holding in-memory state for all nodes
+      const id = env.POCKET_DO.idFromName("global");
+      const stub = env.POCKET_DO.get(id);
+      return stub.fetch(request);
+    }
+
+    return new Response("Not Found", { status: 404 });
+  },
+};

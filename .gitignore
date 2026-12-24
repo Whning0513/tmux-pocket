@@ -1,0 +1,13 @@
+bin/
+logs/
+.env
+*.log
+__pycache__/
+*.pyc
+relay/node_modules/
+relay/.wrangler/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/

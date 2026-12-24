@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#0d1117" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>tmux-pocket</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #21262d;
+      --border: #30363d;
+      --text: #e6edf3;
+      --text-muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-bg: rgba(88, 166, 255, 0.16);
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --term-font-size: 13px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      height: 100dvh;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    /* 1. Top Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .node-btn {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      max-width: 44%;
+      padding: 7px 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      flex-shrink: 0;
+      transition: background 0.2s;
+    }
+    .status-dot.online { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .status-dot.stale { background: var(--yellow); }
+    .status-dot.offline { background: var(--red); }
+
+    .node-meta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      min-width: 0;
+      line-height: 1.15;
+    }
+    .node-name {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 110px;
+    }
+    .node-lag {
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      flex: 1;
+      max-width: 220px;
+    }
+    .tab-btn {
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-muted);
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .tab-btn.active {
+      background: var(--accent-bg);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* 2. Terminal Plain-Text View */
+    .term-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+    }
+
+    .banner {
+      display: none;
+      padding: 8px 12px;
+      font-size: 12px;
+      background: rgba(248, 81, 73, 0.16);
+      color: #ffa198;
+      border-bottom: 1px solid rgba(248, 81, 73, 0.35);
+      flex-shrink: 0;
+    }
+    .banner.show { display: block; }
+
+    .terminal {
+      flex: 1;
+      margin: 0;
+      padding: 10px 10px 28px 10px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: var(--term-font-size);
+      line-height: 1.42;
+      color: #d0d7de;
+      user-select: text;
+      -webkit-user-select: text;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .fab-bottom {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      display: none;
+      align-items: center;
+      gap: 5px;
+      padding: 8px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--accent);
+      background: rgba(22, 27, 34, 0.94);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
+      z-index: 10;
+    }
+    .fab-bottom.show { display: inline-flex; }
+
+    /* 3. Quick-Action Pill Bar */
+    .quickbar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 10px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex-shrink: 0;
+    }
+    .quickbar::-webkit-scrollbar { display: none; }
+
+    .pill {
+      flex-shrink: 0;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+    }
+    .pill:active { transform: scale(0.96); }
+    .pill.primary {
+      background: var(--accent-bg);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .pill.confirm {
+      background: rgba(63, 185, 80, 0.16);
+      border-color: rgba(63, 185, 80, 0.6);
+      color: var(--green);
+    }
+    .pill.danger {
+      background: rgba(248, 81, 73, 0.14);
+      border-color: rgba(248, 81, 73, 0.55);
+      color: #ff7b72;
+    }
+
+    /* 4. Bottom Input Area */
+    .inputbar {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      padding: 8px 10px 10px 10px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .input-box {
+      flex: 1;
+      min-height: 40px;
+      max-height: 120px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 15px;
+      line-height: 1.35;
+      font-family: inherit;
+      resize: none;
+      outline: none;
+    }
+    .input-box:focus { border-color: var(--accent); }
+
+    .send-btn {
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 12px;
+      border: none;
+      background: var(--accent);
+      color: #0d1117;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .send-btn:active { opacity: 0.85; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 128px;
+      transform: translateX(-50%) translateY(16px);
+      background: rgba(33, 38, 45, 0.96);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s, transform 0.18s;
+      z-index: 100;
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Settings Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 200;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 520px;
+      max-height: 88dvh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      border-radius: 18px 18px 0 0;
+      padding: 16px 16px calc(18px + env(safe-area-inset-bottom)) 16px;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .modal-title { font-size: 16px; font-weight: 700; margin: 0; }
+    .modal-close {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 10px;
+      cursor: pointer;
+    }
+
+    .field { margin-bottom: 12px; }
+    .field label {
+      display: block;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+    .field input:focus { border-color: var(--accent); }
+    .field-hint {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .node-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .chip {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .chip.active { border-color: var(--accent); color: var(--accent); }
+
+    .save-btn {
+      width: 100%;
+      height: 44px;
+      margin-top: 8px;
+      border-radius: 12px;
+      border: none;
+      background: var(--accent);
+      color: #0d1117;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- 1. Top Bar -->
+    <header class="topbar">
+      <button id="nodeBtn" class="node-btn" type="button" title="节点与设置">
+        <span id="statusDot" class="status-dot"></span>
+        <span class="node-meta">
+          <span id="nodeLabel" class="node-name">未配置</span>
+          <span id="lagLabel" class="node-lag">点击设置</span>
+        </span>
+      </button>
+      <div class="tabs" id="sessionTabs">
+        <button class="tab-btn active" data-session="0" type="button">0</button>
+        <button class="tab-btn" data-session="1" type="button">1</button>
+        <button class="tab-btn" data-session="2" type="button">2</button>
+        <button class="tab-btn" data-session="3" type="button">3</button>
+      </div>
+    </header>
+
+    <!-- 2. Terminal Plain-Text View -->
+    <main class="term-wrap">
+      <div id="errorBanner" class="banner"></div>
+      <pre id="terminal" class="terminal">点击左上角配置 Relay URL、Node ID、Token 与 E2E PSK 即可连接。</pre>
+      <button id="fabBottom" class="fab-bottom" type="button">↓ 回到底部</button>
+    </main>
+
+    <!-- 3. Quick-Action Pill Bar -->
+    <div class="quickbar">
+      <button id="btnCopyReply" class="pill primary" type="button">复制最新回复</button>
+      <button class="pill confirm" data-key="y_enter" type="button">y + 回车</button>
+      <button class="pill danger" data-key="C-c" type="button">Ctrl+C</button>
+      <button class="pill" data-key="Escape" type="button">Esc</button>
+      <button class="pill" data-key="Enter" type="button">回车</button>
+      <button class="pill" data-key="Up" type="button">↑</button>
+      <button class="pill" data-key="Down" type="button">↓</button>
+    </div>
+
+    <!-- 4. Bottom Input Area -->
+    <div class="inputbar">
+      <textarea id="cmdInput" class="input-box" rows="1" placeholder="输入指令或语音转文字..." autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+      <button id="sendBtn" class="send-btn" type="button">发送</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title">连接与切片设置</h2>
+        <button id="closeSettings" class="modal-close" type="button">关闭</button>
+      </div>
+      <div class="field">
+        <label for="cfgRelayUrl">Relay URL</label>
+        <input id="cfgRelayUrl" type="url" placeholder="https://your-worker.workers.dev" />
+      </div>
+      <div class="field">
+        <label for="cfgNodeId">Node ID</label>
+        <input id="cfgNodeId" type="text" placeholder="gpu-node-1" />
+        <div id="nodeChips" class="node-chips"></div>
+      </div>
+      <div class="field">
+        <label for="cfgToken">Bearer Token (RELAY_TOKEN)</label>
+        <input id="cfgToken" type="password" placeholder="中继鉴权 Token" />
+      </div>
+      <div class="field">
+        <label for="cfgPsk">端到端加密密钥 (E2E_PSK)</label>
+        <input id="cfgPsk" type="password" placeholder="与服务器 tmux_agent.py 一致" />
+      </div>
+      <div class="field">
+        <label for="cfgRegex">自定义“复制最新回复”切分正则（可选）</label>
+        <input id="cfgRegex" type="text" placeholder="留空使用默认规则（适配 Claude / Codex / Gemini CLI）" />
+        <div class="field-hint">匹配到该正则的最后一行之后的内容将被提取复制。</div>
+      </div>
+      <div class="field">
+        <label for="cfgFontSize">终端字号: <span id="fontSizeVal">13</span>px</label>
+        <input id="cfgFontSize" type="range" min="11" max="18" step="1" value="13" />
+      </div>
+      <button id="saveSettings" class="save-btn" type="button">保存并连接</button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. E2E Crypto (tmux-pocket-e2e-v1) - Web Crypto API
+    // Interoperable with agent/tmux_agent.py and Android E2ECipher.kt
+    // =========================================================================
+    const E2E_VERSION = 1;
+    const E2E_PREFIX = "v1:";
+    const PBKDF2_ITERATIONS = 100000;
+    const SALT_LEN = 16;
+    const NONCE_LEN = 16;
+    const TAG_LEN = 32;
+
+    const textEncoder = new TextEncoder();
+    const textDecoder = new TextDecoder("utf-8");
+
+    function bytesToBase64(bytes) {
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      return btoa(bin);
+    }
+
+    function base64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function constantTimeEqual(a, b) {
+      if (a.length !== b.length) return false;
+      let diff = 0;
+      for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+      return diff === 0;
+    }
+
+    class E2ECipher {
+      constructor(psk) {
+        this.psk = psk;
+        this.sendSalt = crypto.getRandomValues(new Uint8Array(SALT_LEN));
+        this.keyCache = new Map();
+      }
+
+      async deriveKeys(salt) {
+        const cacheKey = this.psk + ":" + bytesToBase64(salt);
+        if (this.keyCache.has(cacheKey)) return this.keyCache.get(cacheKey);
+        if (!crypto.subtle) {
+          throw new Error("当前非 HTTPS/localhost 安全上下文，浏览器禁用 Web Crypto API");
+        }
+        const baseKey = await crypto.subtle.importKey(
+          "raw",
+          textEncoder.encode(this.psk),
+          "PBKDF2",
+          false,
+          ["deriveBits"]
+        );
+        const bits = await crypto.subtle.deriveBits(
+          { name: "PBKDF2", salt, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+          baseKey,
+          512
+        );
+        const master = new Uint8Array(bits);
+        const encKey = await crypto.subtle.importKey(
+          "raw",
+          master.slice(0, 32),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["sign"]
+        );
+        const macKey = await crypto.subtle.importKey(
+          "raw",
+          master.slice(32, 64),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["sign"]
+        );
+        const pair = { encKey, macKey };
+        if (this.keyCache.size >= 32) {
+          this.keyCache.delete(this.keyCache.keys().next().value);
+        }
+        this.keyCache.set(cacheKey, pair);
+        return pair;
+      }
+
+      async xorKeystream(encKey, nonce, data) {
+        if (data.length === 0) return new Uint8Array(0);
+        const out = new Uint8Array(data.length);
+        const blockCount = Math.ceil(data.length / 32);
+        const counterBuf = new Uint8Array(NONCE_LEN + 4);
+        counterBuf.set(nonce, 0);
+        const view = new DataView(counterBuf.buffer);
+        for (let c = 0; c < blockCount; c++) {
+          view.setUint32(NONCE_LEN, c, false);
+          const block = new Uint8Array(await crypto.subtle.sign("HMAC", encKey, counterBuf));
+          const offset = c * 32;
+          const take = Math.min(32, data.length - offset);
+          for (let i = 0; i < take; i++) {
+            out[offset + i] = data[offset + i] ^ block[i];
+          }
+        }
+        return out;
+      }
+
+      async encryptText(text) {
+        const plaintext = textEncoder.encode(text);
+        const salt = this.sendSalt;
+        const nonce = crypto.getRandomValues(new Uint8Array(NONCE_LEN));
+        const { encKey, macKey } = await this.deriveKeys(salt);
+        const ct = await this.xorKeystream(encKey, nonce, plaintext);
+        const headerAndCt = new Uint8Array(1 + SALT_LEN + NONCE_LEN + ct.length);
+        headerAndCt[0] = E2E_VERSION;
+        headerAndCt.set(salt, 1);
+        headerAndCt.set(nonce, 1 + SALT_LEN);
+        headerAndCt.set(ct, 1 + SALT_LEN + NONCE_LEN);
+        const tag = new Uint8Array(await crypto.subtle.sign("HMAC", macKey, headerAndCt));
+        const full = new Uint8Array(headerAndCt.length + TAG_LEN);
+        full.set(headerAndCt, 0);
+        full.set(tag, headerAndCt.length);
+        return E2E_PREFIX + bytesToBase64(full);
+      }
+
+      async decryptText(token) {
+        if (typeof token !== "string" || !token.startsWith(E2E_PREFIX)) {
+          throw new Error("无效密文前缀");
+        }
+        const raw = base64ToBytes(token.slice(E2E_PREFIX.length));
+        if (raw.length < 1 + SALT_LEN + NONCE_LEN + TAG_LEN) {
+          throw new Error("密文长度不足");
+        }
+        if (raw[0] !== E2E_VERSION) {
+          throw new Error("不支持的加密版本: " + raw[0]);
+        }
+        const salt = raw.slice(1, 1 + SALT_LEN);
+        const nonce = raw.slice(1 + SALT_LEN, 1 + SALT_LEN + NONCE_LEN);
+        const ct = raw.slice(1 + SALT_LEN + NONCE_LEN, raw.length - TAG_LEN);
+        const tag = raw.slice(raw.length - TAG_LEN);
+        const { encKey, macKey } = await this.deriveKeys(salt);
+        const expectedTag = new Uint8Array(
+          await crypto.subtle.sign("HMAC", macKey, raw.slice(0, raw.length - TAG_LEN))
+        );
+        if (!constantTimeEqual(tag, expectedTag)) {
+          throw new Error("E2E 解密校验失败（请检查 E2E_PSK 是否一致）");
+        }
+        const pt = await this.xorKeystream(encKey, nonce, ct);
+        return textDecoder.decode(pt);
+      }
+    }
+
+    // =========================================================================
+    // 2. "Copy Latest Reply" Slicing Algorithm
+    // =========================================================================
+    const DECORATION_RE = /^[\s─━═\-–—_=~·•*│┃┆┊┌┐└┘├┤┬┴┼╭╮╰╯]+$/;
+    const EMPTY_PROMPT_RE = /^\s*([>❯›$%#]|>>>)\s*$/;
+    const PLACEHOLDER_PROMPT_RE = /^\s*[>❯]\s*(Try\s+"[^"]*"|Ask\s+.*|Type\s+.*)\s*$/i;
+    const STATUS_FOOTER_RE = /^\s*(\?\s+for shortcuts|shift\+tab|ctrl\+c|esc to interrupt|bypass permissions|accept edits|auto-accept|context left|\d+%\s+context|tokens?:?\s+\d+)/i;
+    const THOUGHT_END_RE = /^\s*[⏺●•*✢✳✶✻✽·>\s]*(Thought for\s+\d+|Thinking\.\.\.|Finished thinking|Done thinking)/i;
+    const BULLET_START_RE = /^\s*[⏺●]\s+/;
+    const USER_INPUT_RE = /^\s*[>❯]\s+\S+/;
+
+    function trimEdgeBlankLines(lines) {
+      let s = 0;
+      let e = lines.length - 1;
+      while (s <= e && lines[s].trim() === "") s++;
+      while (e >= s && lines[e].trim() === "") e--;
+      return s <= e ? lines.slice(s, e + 1) : [];
+    }
+
+    function extractLatestReply(rawText, customRegexStr) {
+      if (!rawText) return "";
+      const lines = rawText.replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/\s+$/, ""));
+
+      // Step 1: Strip bottom blank lines, decoration bars, status footers, and empty prompt
+      let endIdx = lines.length - 1;
+      while (endIdx >= 0) {
+        const line = lines[endIdx];
+        if (
+          line.trim() === "" ||
+          DECORATION_RE.test(line) ||
+          EMPTY_PROMPT_RE.test(line) ||
+          PLACEHOLDER_PROMPT_RE.test(line) ||
+          STATUS_FOOTER_RE.test(line)
+        ) {
+          endIdx--;
+          continue;
+        }
+        break;
+      }
+      if (endIdx < 0) return "";
+
+      // Custom regex override
+      if (customRegexStr && customRegexStr.trim() !== "") {
+        try {
+          const customRe = new RegExp(customRegexStr.trim());
+          for (let i = endIdx; i >= 0; i--) {
+            const m = lines[i].match(customRe);
+            if (m) {
+              const after = lines[i].slice((m.index || 0) + m[0].length).trim();
+              const slice = after ? [after, ...lines.slice(i + 1, endIdx + 1)] : lines.slice(i + 1, endIdx + 1);
+              return trimEdgeBlankLines(slice).join("\n");
+            }
+          }
+        } catch (_) {
+          // Invalid custom regex: fall back to default rules
+        }
+      }
+
+      // Priority 1: </think>
+      for (let i = endIdx; i >= 0; i--) {
+        const idx = lines[i].toLowerCase().lastIndexOf("</think>");
+        if (idx !== -1) {
+          const after = lines[i].slice(idx + "</think>".length).trim();
+          const slice = after ? [after, ...lines.slice(i + 1, endIdx + 1)] : lines.slice(i + 1, endIdx + 1);
+          const cleaned = trimEdgeBlankLines(slice);
+          if (cleaned.length > 0) return cleaned.join("\n");
+        }
+      }
+
+      // Priority 2: "Thought for ..." / "Thinking..."
+      for (let i = endIdx; i >= 0; i--) {
+        if (THOUGHT_END_RE.test(lines[i])) {
+          const cleaned = trimEdgeBlankLines(lines.slice(i + 1, endIdx + 1));
+          if (cleaned.length > 0) return cleaned.join("\n");
+        }
+      }
+
+      // Priority 3: Bullet output block (⏺ / ●)
+      for (let i = endIdx; i >= 0; i--) {
+        if (BULLET_START_RE.test(lines[i])) {
+          const firstLine = lines[i].replace(BULLET_START_RE, "");
+          const cleaned = trimEdgeBlankLines([firstLine, ...lines.slice(i + 1, endIdx + 1)]);
+          if (cleaned.length > 0) return cleaned.join("\n");
+        }
+      }
+
+      // Priority 4: Previous user input prompt (> ... / ❯ ...)
+      for (let i = endIdx; i >= 0; i--) {
+        if (USER_INPUT_RE.test(lines[i])) {
+          const cleaned = trimEdgeBlankLines(lines.slice(i + 1, endIdx + 1));
+          if (cleaned.length > 0) return cleaned.join("\n");
+        }
+      }
+
+      return trimEdgeBlankLines(lines.slice(0, endIdx + 1)).join("\n");
+    }
+
+    // =========================================================================
+    // 3. App State, Storage & UI Logic
+    // =========================================================================
+    const STORAGE_KEY = "tmux_pocket_config_v1";
+
+    function loadConfig() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        return {
+          relayUrl: saved.relayUrl || window.location.origin,
+          nodeId: saved.nodeId || "default",
+          token: saved.token || "",
+          psk: saved.psk || "",
+          customRegex: saved.customRegex || "",
+          fontSize: Number(saved.fontSize) || 13,
+          recentNodes: Array.isArray(saved.recentNodes) ? saved.recentNodes : [],
+        };
+      } catch (_) {
+        return {
+          relayUrl: window.location.origin,
+          nodeId: "default",
+          token: "",
+          psk: "",
+          customRegex: "",
+          fontSize: 13,
+          recentNodes: [],
+        };
+      }
+    }
+
+    function saveConfig(cfg) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+    }
+
+    let config = loadConfig();
+    let cipher = config.psk ? new E2ECipher(config.psk) : null;
+    let activeSession = "0";
+    let currentScreenText = "";
+    let lastSeq = -1;
+    let autoStick = true;
+    let lastRenewMs = 0;
+    let pollTimer = null;
+    let toastTimer = null;
+
+    const elTerminal = document.getElementById("terminal");
+    const elFabBottom = document.getElementById("fabBottom");
+    const elStatusDot = document.getElementById("statusDot");
+    const elNodeLabel = document.getElementById("nodeLabel");
+    const elLagLabel = document.getElementById("lagLabel");
+    const elBanner = document.getElementById("errorBanner");
+    const elCmdInput = document.getElementById("cmdInput");
+    const elToast = document.getElementById("toast");
+    const elModal = document.getElementById("settingsModal");
+
+    function showToast(msg) {
+      elToast.textContent = msg;
+      elToast.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => elToast.classList.remove("show"), 2400);
+    }
+
+    function setBanner(msg) {
+      if (msg) {
+        elBanner.textContent = msg;
+        elBanner.classList.add("show");
+      } else {
+        elBanner.textContent = "";
+        elBanner.classList.remove("show");
+      }
+    }
+
+    function applyFontSize(px) {
+      document.documentElement.style.setProperty("--term-font-size", px + "px");
+    }
+
+    function isNearBottom() {
+      return elTerminal.scrollHeight - elTerminal.scrollTop - elTerminal.clientHeight < 48;
+    }
+
+    function scrollToBottom() {
+      elTerminal.scrollTop = elTerminal.scrollHeight;
+      autoStick = true;
+      elFabBottom.classList.remove("show");
+    }
+
+    elTerminal.addEventListener("scroll", () => {
+      if (isNearBottom()) {
+        autoStick = true;
+        elFabBottom.classList.remove("show");
+      } else {
+        autoStick = false;
+        elFabBottom.classList.add("show");
+      }
+    });
+
+    elFabBottom.addEventListener("click", scrollToBottom);
+
+    function updateTabsUI() {
+      document.querySelectorAll("#sessionTabs .tab-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.session === activeSession);
+      });
+    }
+
+    function updateHeaderMeta(online, lagMs) {
+      elNodeLabel.textContent = config.nodeId || "未配置";
+      elStatusDot.className = "status-dot";
+      if (!config.psk) {
+        elLagLabel.textContent = "待配置 PSK";
+        return;
+      }
+      if (online) {
+        elStatusDot.classList.add(lagMs < 5000 ? "online" : "stale");
+        elLagLabel.textContent = lagMs < 1000 ? `${Math.max(1, Math.round(lagMs))}ms` : `${(lagMs / 1000).toFixed(1)}s`;
+      } else {
+        elStatusDot.classList.add("offline");
+        elLagLabel.textContent = "节点离线";
+      }
+    }
+
+    async function apiFetch(path, body) {
+      const base = (config.relayUrl || window.location.origin).replace(/\/+$/, "");
+      const url = `${base}${path}?node_id=${encodeURIComponent(config.nodeId || "default")}`;
+      const headers = { "Content-Type": "application/json" };
+      if (config.token) headers["Authorization"] = `Bearer ${config.token}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`HTTP ${res.status}${text ? ": " + text.slice(0, 80) : ""}`);
+      }
+      return res.json();
+    }
+
+    async function pollOnce(forceRenew = false) {
+      if (!config.psk || !cipher) {
+        updateHeaderMeta(false, 0);
+        return;
+      }
+      const now = Date.now();
+      const shouldRenew = forceRenew || now - lastRenewMs >= 5000;
+      if (shouldRenew) lastRenewMs = now;
+
+      try {
+        const data = await apiFetch("/api/client/poll", {
+          active_session: activeSession,
+          extend_viewer: shouldRenew,
+        });
+        setBanner("");
+        updateHeaderMeta(Boolean(data.agent_online), Number(data.agent_lag_ms || 0));
+
+        if (data.screen_enc) {
+          if (data.screen_seq !== lastSeq || currentScreenText === "") {
+            const plain = await cipher.decryptText(data.screen_enc);
+            currentScreenText = plain;
+            lastSeq = data.screen_seq;
+            const shouldStick = autoStick || isNearBottom();
+            elTerminal.textContent = plain || `[Session ${activeSession} 暂无输出]`;
+            if (shouldStick) {
+              requestAnimationFrame(scrollToBottom);
+            }
+          }
+        } else if (lastSeq === -1) {
+          elTerminal.textContent = `[等待节点 ${config.nodeId} 推送 Session ${activeSession} 画面...]`;
+        }
+      } catch (err) {
+        setBanner(err.message || String(err));
+        updateHeaderMeta(false, 0);
+      }
+    }
+
+    function schedulePoll() {
+      clearTimeout(pollTimer);
+      if (document.hidden) return;
+      pollTimer = setTimeout(async () => {
+        await pollOnce(false);
+        schedulePoll();
+      }, 1000);
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        pollOnce(true).then(schedulePoll);
+      } else {
+        clearTimeout(pollTimer);
+      }
+    });
+
+    async function switchSession(session) {
+      activeSession = session;
+      lastSeq = -1;
+      currentScreenText = "";
+      updateTabsUI();
+      elTerminal.textContent = `[正在切换到 Session ${session}...]`;
+      if (!config.psk || !cipher) return;
+      try {
+        lastRenewMs = Date.now();
+        await apiFetch("/api/client/session", { active_session: session });
+        await pollOnce(true);
+      } catch (err) {
+        setBanner(err.message || String(err));
+      }
+    }
+
+    async function sendCommand(type, payload) {
+      if (!config.psk || !cipher) {
+        openSettings();
+        showToast("请先配置 E2E_PSK");
+        return;
+      }
+      try {
+        const payloadEnc = await cipher.encryptText(payload);
+        lastRenewMs = Date.now();
+        await apiFetch("/api/client/command", {
+          session: activeSession,
+          type,
+          payload_enc: payloadEnc,
+        });
+        showToast(type === "text" ? "已发送指令" : `已发送按键: ${payload}`);
+        setTimeout(() => pollOnce(false), 350);
+      } catch (err) {
+        showToast("发送失败: " + (err.message || err));
+      }
+    }
+
+    async function copyToClipboard(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch (_) {}
+      }
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    }
+
+    // Event bindings
+    document.querySelectorAll("#sessionTabs .tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchSession(btn.dataset.session));
+    });
+
+    document.querySelectorAll(".quickbar .pill[data-key]").forEach((btn) => {
+      btn.addEventListener("click", () => sendCommand("key", btn.dataset.key));
+    });
+
+    document.getElementById("btnCopyReply").addEventListener("click", async () => {
+      const reply = extractLatestReply(currentScreenText, config.customRegex);
+      if (!reply) {
+        showToast("当前画面无可提取的回复内容");
+        return;
+      }
+      const ok = await copyToClipboard(reply);
+      if (ok) {
+        showToast(`已复制最新回复（共 ${reply.length} 字）`);
+      } else {
+        showToast("剪贴板写入失败，请长按手动复制");
+      }
+    });
+
+    function autoResizeInput() {
+      elCmdInput.style.height = "auto";
+      elCmdInput.style.height = Math.min(120, elCmdInput.scrollHeight) + "px";
+    }
+    elCmdInput.addEventListener("input", autoResizeInput);
+
+    async function handleSendText() {
+      const text = elCmdInput.value.replace(/\n+$/, "");
+      if (!text.trim()) {
+        await sendCommand("key", "Enter");
+        return;
+      }
+      elCmdInput.value = "";
+      autoResizeInput();
+      await sendCommand("text", text);
+    }
+
+    document.getElementById("sendBtn").addEventListener("click", handleSendText);
+
+    // Settings Modal
+    function renderNodeChips() {
+      const box = document.getElementById("nodeChips");
+      box.innerHTML = "";
+      (config.recentNodes || []).forEach((n) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip" + (n === document.getElementById("cfgNodeId").value ? " active" : "");
+        chip.textContent = n;
+        chip.addEventListener("click", () => {
+          document.getElementById("cfgNodeId").value = n;
+          renderNodeChips();
+        });
+        box.appendChild(chip);
+      });
+    }
+
+    function openSettings() {
+      document.getElementById("cfgRelayUrl").value = config.relayUrl || window.location.origin;
+      document.getElementById("cfgNodeId").value = config.nodeId || "default";
+      document.getElementById("cfgToken").value = config.token || "";
+      document.getElementById("cfgPsk").value = config.psk || "";
+      document.getElementById("cfgRegex").value = config.customRegex || "";
+      document.getElementById("cfgFontSize").value = String(config.fontSize || 13);
+      document.getElementById("fontSizeVal").textContent = String(config.fontSize || 13);
+      renderNodeChips();
+      elModal.classList.add("open");
+    }
+
+    function closeSettings() {
+      elModal.classList.remove("open");
+    }
+
+    document.getElementById("nodeBtn").addEventListener("click", openSettings);
+    document.getElementById("closeSettings").addEventListener("click", closeSettings);
+    elModal.addEventListener("click", (e) => {
+      if (e.target === elModal) closeSettings();
+    });
+
+    document.getElementById("cfgFontSize").addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      document.getElementById("fontSizeVal").textContent = String(v);
+      applyFontSize(v);
+    });
+
+    document.getElementById("saveSettings").addEventListener("click", () => {
+      const relayUrl = document.getElementById("cfgRelayUrl").value.trim() || window.location.origin;
+      const nodeId = document.getElementById("cfgNodeId").value.trim() || "default";
+      const token = document.getElementById("cfgToken").value.trim();
+      const psk = document.getElementById("cfgPsk").value.trim();
+      const customRegex = document.getElementById("cfgRegex").value.trim();
+      const fontSize = Number(document.getElementById("cfgFontSize").value) || 13;
+
+      const recent = [nodeId, ...(config.recentNodes || []).filter((x) => x !== nodeId)].slice(0, 8);
+      config = { relayUrl, nodeId, token, psk, customRegex, fontSize, recentNodes: recent };
+      saveConfig(config);
+      applyFontSize(fontSize);
+      cipher = psk ? new E2ECipher(psk) : null;
+      lastSeq = -1;
+      currentScreenText = "";
+      closeSettings();
+      showToast("配置已保存");
+      pollOnce(true).then(schedulePoll);
+    });
+
+    // Register service worker for PWA installability
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    // Boot: support one-tap client-side #fragment provisioning (never sent over HTTP)
+    if (window.location.hash && window.location.hash.length > 1) {
+      try {
+        const hp = new URLSearchParams(window.location.hash.slice(1));
+        const hNode = hp.get("node");
+        const hToken = hp.get("token");
+        const hPsk = hp.get("psk");
+        const hRelay = hp.get("relay");
+        if (hToken || hPsk || hNode) {
+          const nodeId = (hNode || config.nodeId || "default").trim();
+          const recent = [nodeId, ...(config.recentNodes || []).filter((x) => x !== nodeId)].slice(0, 8);
+          config = {
+            ...config,
+            relayUrl: (hRelay || window.location.origin).trim(),
+            nodeId,
+            token: hToken !== null ? hToken.trim() : config.token,
+            psk: hPsk !== null ? hPsk.trim() : config.psk,
+            recentNodes: recent,
+          };
+          saveConfig(config);
+          cipher = config.psk ? new E2ECipher(config.psk) : null;
+          history.replaceState(null, "", window.location.pathname);
+        }
+      } catch (_) {}
+    }
+
+    applyFontSize(config.fontSize || 13);
+    updateTabsUI();
+    updateHeaderMeta(false, 0);
+    if (!config.psk) {
+      openSettings();
+    } else {
+      pollOnce(true).then(schedulePoll);
+    }
+  </script>
+</body>
+</html>
