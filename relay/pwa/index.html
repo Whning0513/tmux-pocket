@@ -463,6 +463,10 @@
         <button id="closeSettings" class="modal-close" type="button">关闭</button>
       </div>
       <div class="field">
+        <label for="cfgQuickLink">一键粘贴连接链接（自动填入下方 4 项）</label>
+        <input id="cfgQuickLink" type="text" placeholder="粘贴 https://.../#node=...&token=...&psk=..." />
+      </div>
+      <div class="field">
         <label for="cfgRelayUrl">Relay URL</label>
         <input id="cfgRelayUrl" type="url" placeholder="https://your-worker.workers.dev" />
       </div>
@@ -643,8 +647,93 @@
     }
 
     // =========================================================================
-    // 2. "Copy Latest Reply" Slicing Algorithm
+    // 2. ANSI Color Renderer & "Copy Latest Reply" Slicing Algorithm
     // =========================================================================
+    const ANSI_CSI_RE = /\x1b\[([0-9;?]*)([ -/]*[@-~])/g;
+    const ANSI_16 = [
+      "#484f58", "#ff7b72", "#3fb950", "#d29922", "#58a6ff", "#bc8cff", "#39c5cf", "#d0d7de",
+      "#6e7681", "#ffa198", "#56d364", "#e3b341", "#79c0ff", "#d2a8ff", "#56d4dd", "#f0f6fc",
+    ];
+
+    function ansi256ToHex(n) {
+      if (n < 16) return ANSI_16[n] || "#d0d7de";
+      if (n < 232) {
+        const idx = n - 16;
+        const r = Math.floor(idx / 36);
+        const g = Math.floor((idx % 36) / 6);
+        const b = idx % 6;
+        const v = (x) => (x === 0 ? 0 : 55 + x * 40);
+        return `rgb(${v(r)},${v(g)},${v(b)})`;
+      }
+      const gray = 8 + (n - 232) * 10;
+      return `rgb(${gray},${gray},${gray})`;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function stripAnsi(str) {
+      return str ? str.replace(ANSI_CSI_RE, "") : "";
+    }
+
+    function ansiToHtml(text) {
+      if (!text) return "";
+      let out = "";
+      let fg = "";
+      let bg = "";
+      let bold = false;
+      let dim = false;
+      let lastIdx = 0;
+
+      const emit = (chunk) => {
+        if (!chunk) return;
+        const escaped = escapeHtml(chunk);
+        const styles = [];
+        if (fg) styles.push(`color:${fg}`);
+        if (bg) styles.push(`background:${bg}`);
+        if (bold) styles.push("font-weight:700");
+        if (dim) styles.push("opacity:0.65");
+        out += styles.length ? `<span style="${styles.join(";")}">${escaped}</span>` : escaped;
+      };
+
+      ANSI_CSI_RE.lastIndex = 0;
+      let m;
+      while ((m = ANSI_CSI_RE.exec(text)) !== null) {
+        emit(text.slice(lastIdx, m.index));
+        lastIdx = ANSI_CSI_RE.lastIndex;
+        if (m[2] !== "m") continue;
+        const codes = m[1] === "" ? [0] : m[1].split(";").map((x) => parseInt(x, 10) || 0);
+        for (let i = 0; i < codes.length; i++) {
+          const c = codes[i];
+          if (c === 0) { fg = ""; bg = ""; bold = false; dim = false; }
+          else if (c === 1) bold = true;
+          else if (c === 2) dim = true;
+          else if (c === 22) { bold = false; dim = false; }
+          else if (c === 39) fg = "";
+          else if (c === 49) bg = "";
+          else if (c >= 30 && c <= 37) fg = ANSI_16[c - 30];
+          else if (c >= 90 && c <= 97) fg = ANSI_16[c - 90 + 8];
+          else if (c >= 40 && c <= 47) bg = ANSI_16[c - 40];
+          else if (c >= 100 && c <= 107) bg = ANSI_16[c - 100 + 8];
+          else if (c === 38 || c === 48) {
+            const isFg = c === 38;
+            if (codes[i + 1] === 5 && i + 2 < codes.length) {
+              const col = ansi256ToHex(codes[i + 2]);
+              if (isFg) fg = col; else bg = col;
+              i += 2;
+            } else if (codes[i + 1] === 2 && i + 4 < codes.length) {
+              const col = `rgb(${codes[i + 2]},${codes[i + 3]},${codes[i + 4]})`;
+              if (isFg) fg = col; else bg = col;
+              i += 4;
+            }
+          }
+        }
+      }
+      emit(text.slice(lastIdx));
+      return out;
+    }
+
     const DECORATION_RE = /^[\s─━═\-–—_=~·•*│┃┆┊┌┐└┘├┤┬┴┼╭╮╰╯]+$/;
     const EMPTY_PROMPT_RE = /^\s*([>❯›$%#]|>>>)\s*$/;
     const PLACEHOLDER_PROMPT_RE = /^\s*[>❯]\s*(Try\s+"[^"]*"|Ask\s+.*|Type\s+.*)\s*$/i;
@@ -663,7 +752,7 @@
 
     function extractLatestReply(rawText, customRegexStr) {
       if (!rawText) return "";
-      const lines = rawText.replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/\s+$/, ""));
+      const lines = stripAnsi(rawText).replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/\s+$/, ""));
 
       // Step 1: Strip bottom blank lines, decoration bars, status footers, and empty prompt
       let endIdx = lines.length - 1;
@@ -923,7 +1012,7 @@
             currentScreenText = plain;
             lastSeq = data.screen_seq;
             const shouldStick = autoStick || isNearBottom();
-            elTerminal.textContent = plain || `[Session ${activeSession} 暂无输出]`;
+            elTerminal.innerHTML = ansiToHtml(plain || `[Session ${activeSession} 暂无输出]`);
             if (shouldStick) {
               requestAnimationFrame(scrollToBottom);
             }
@@ -1093,6 +1182,21 @@
     document.getElementById("closeSettings").addEventListener("click", closeSettings);
     elModal.addEventListener("click", (e) => {
       if (e.target === elModal) closeSettings();
+    });
+
+    document.getElementById("cfgQuickLink").addEventListener("input", (e) => {
+      const raw = e.target.value.trim();
+      if (!raw) return;
+      try {
+        const u = new URL(raw);
+        const hp = new URLSearchParams((u.hash || "").replace(/^#/, ""));
+        const relay = hp.get("relay") || u.origin;
+        if (relay) document.getElementById("cfgRelayUrl").value = relay;
+        if (hp.get("node")) document.getElementById("cfgNodeId").value = hp.get("node");
+        if (hp.get("token")) document.getElementById("cfgToken").value = hp.get("token");
+        if (hp.get("psk")) document.getElementById("cfgPsk").value = hp.get("psk");
+        showToast("已自动解析连接链接，点“保存并连接”即可");
+      } catch (_) {}
     });
 
     document.getElementById("cfgFontSize").addEventListener("input", (e) => {

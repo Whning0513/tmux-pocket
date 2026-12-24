@@ -179,7 +179,9 @@ class E2ECipher:
 # ---------------------------------------------------------------------------
 
 
-_LONG_RULE_RE = re.compile(r"^([ \t]*)([─━═\-–—_=~]{28,})([ \t]*)$")
+_ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_LONG_RULE_RE = re.compile(r"^([ \t]*)([─━═\-–—_=~]{10,})([ \t]*)$")
+_INLINE_HLINE_RE = re.compile(r"([─━═\-–—_=~])\1{9,}")
 
 
 def _tmux_target(session: str) -> str:
@@ -205,24 +207,29 @@ def list_tmux_sessions() -> List[str]:
         return []
 
 
+def _strip_ansi(text: str) -> str:
+    return _ANSI_CSI_RE.sub("", text)
+
+
 def clean_pane_text(raw: str) -> str:
-    """Normalize wide-terminal tmux captures for crisp mobile rendering."""
+    """Normalize wide-terminal ANSI tmux captures for crisp mobile rendering."""
     out: List[str] = []
     blank_run = 0
     for line in raw.replace("\r\n", "\n").split("\n"):
         s = line.rstrip()
-        if not s:
+        plain = _strip_ansi(s).rstrip()
+        if not plain:
             blank_run += 1
             if blank_run <= 2:
                 out.append("")
             continue
         blank_run = 0
-        m = _LONG_RULE_RE.match(s)
+        m = _LONG_RULE_RE.match(plain)
         if m:
             ch = m.group(2)[0]
-            out.append(f"{m.group(1)}{ch * 28}")
+            out.append(f"{m.group(1)}\x1b[2m{ch * 10}\x1b[0m")
         else:
-            out.append(s)
+            out.append(_INLINE_HLINE_RE.sub(lambda mm: mm.group(1) * 10, s))
     # Trim leading/trailing empty lines
     while out and not out[0]:
         out.pop(0)
@@ -232,8 +239,8 @@ def clean_pane_text(raw: str) -> str:
 
 
 def capture_tmux_pane(session: str, lines: int = 400) -> str:
-    """Capture plain text from a tmux session pane with wrapped lines joined."""
-    cmd = ["tmux", "capture-pane", "-p", "-J", "-t", _tmux_target(session), "-S", f"-{lines}"]
+    """Capture ANSI-colored text from a tmux session pane with wrapped lines joined."""
+    cmd = ["tmux", "capture-pane", "-p", "-J", "-e", "-t", _tmux_target(session), "-S", f"-{lines}"]
     try:
         proc = subprocess.run(
             cmd,

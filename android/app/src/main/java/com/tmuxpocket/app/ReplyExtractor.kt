@@ -30,7 +30,7 @@ object ReplyExtractor {
 
     fun extractLatestReply(rawText: String, customRegex: String? = null): String {
         if (rawText.isEmpty()) return ""
-        val lines = rawText.replace("\r\n", "\n").split("\n").map { it.trimEnd() }
+        val lines = AnsiParser.stripAnsi(rawText).replace("\r\n", "\n").split("\n").map { it.trimEnd() }
 
         // Step 1: Strip bottom blank lines, decoration bars, status footers, and empty prompt
         var endIdx = lines.lastIndex

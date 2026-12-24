@@ -122,6 +122,12 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     var inputText by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(config.relayUrl.isBlank() || config.psk.isBlank()) }
     var lastRenewMs by remember { mutableLongStateOf(0L) }
+    var pendingUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var isUpdating by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        pendingUpdate = UpdateChecker.checkLatest(BuildConfig.VERSION_NAME)
+    }
 
     val cipher = remember(config.psk) {
         if (config.psk.isNotBlank()) E2ECipher(config.psk) else null
@@ -356,9 +362,10 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 .background(BgColor)
         ) {
             val hScroll = rememberScrollState()
+            val coloredText = remember(screenText) { AnsiParser.parse(screenText) }
             SelectionContainer {
                 Text(
-                    text = screenText,
+                    text = coloredText,
                     color = Color(0xFFD0D7DE),
                     fontFamily = FontFamily.Monospace,
                     fontSize = config.fontSizeSp.sp,
@@ -500,12 +507,67 @@ private fun TmuxPocketScreen(store: ConfigStore) {
         SettingsDialog(
             initial = config,
             onDismiss = { showSettings = false },
+            onCheckUpdate = {
+                scope.launch {
+                    Toast.makeText(context, "正在检查更新...", Toast.LENGTH_SHORT).show()
+                    val found = UpdateChecker.checkLatest(BuildConfig.VERSION_NAME)
+                    if (found != null) {
+                        showSettings = false
+                        pendingUpdate = found
+                    } else {
+                        Toast.makeText(context, "已是最新版本 (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
             onSave = { updated ->
                 store.save(updated)
                 config = store.load()
                 lastSeq = -1L
                 showSettings = false
                 Toast.makeText(context, "配置已保存", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    pendingUpdate?.let { rel ->
+        AlertDialog(
+            onDismissRequest = { if (!isUpdating) pendingUpdate = null },
+            containerColor = SurfaceColor,
+            title = { Text("发现新版本 ${rel.version}", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = if (isUpdating) "正在下载安装包，请稍候..." else "${rel.notes}\n\n覆盖安装不会丢失已保存的鉴权配置。",
+                    color = TextMuted,
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isUpdating,
+                    onClick = {
+                        isUpdating = true
+                        scope.launch {
+                            try {
+                                UpdateChecker.downloadAndInstall(context, rel.apkUrl)
+                                pendingUpdate = null
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "更新失败: ${e.message}", Toast.LENGTH_LONG).show()
+                            } finally {
+                                isUpdating = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgColor)
+                ) {
+                    Text(if (isUpdating) "下载中..." else "立即更新", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                if (!isUpdating) {
+                    TextButton(onClick = { pendingUpdate = null }) {
+                        Text("稍后", color = TextMuted)
+                    }
+                }
             }
         )
     }
@@ -540,8 +602,10 @@ private fun QuickPill(
 private fun SettingsDialog(
     initial: AppConfig,
     onDismiss: () -> Unit,
+    onCheckUpdate: () -> Unit,
     onSave: (AppConfig) -> Unit,
 ) {
+    var quickLink by remember { mutableStateOf("") }
     var relayUrl by remember { mutableStateOf(initial.relayUrl) }
     var nodeId by remember { mutableStateOf(initial.nodeId) }
     var token by remember { mutableStateOf(initial.token) }
@@ -549,15 +613,57 @@ private fun SettingsDialog(
     var customRegex by remember { mutableStateOf(initial.customRegex) }
     var fontSizeSp by remember { mutableStateOf(initial.fontSizeSp.toFloat()) }
 
+    fun parseQuickLink(raw: String) {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return
+        try {
+            val uri = android.net.Uri.parse(trimmed)
+            val scheme = uri.scheme
+            val host = uri.host
+            if (!scheme.isNullOrBlank() && !host.isNullOrBlank()) {
+                val portPart = if (uri.port != -1) ":${uri.port}" else ""
+                relayUrl = "$scheme://$host$portPart"
+            }
+            val frag = uri.fragment.orEmpty()
+            if (frag.isNotBlank()) {
+                frag.split("&").forEach { kv ->
+                    val idx = kv.indexOf('=')
+                    if (idx > 0) {
+                        val k = java.net.URLDecoder.decode(kv.substring(0, idx), "UTF-8")
+                        val v = java.net.URLDecoder.decode(kv.substring(idx + 1), "UTF-8")
+                        when (k) {
+                            "relay" -> if (v.isNotBlank()) relayUrl = v
+                            "node" -> if (v.isNotBlank()) nodeId = v
+                            "token" -> token = v
+                            "psk" -> psk = v
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceColor,
-        title = { Text("连接与切片设置", color = TextPrimary, fontWeight = FontWeight.Bold) },
+        title = { Text("连接与切片设置 (v${BuildConfig.VERSION_NAME})", color = TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                OutlinedTextField(
+                    value = quickLink,
+                    onValueChange = {
+                        quickLink = it
+                        parseQuickLink(it)
+                    },
+                    label = { Text("一键粘贴连接链接（免逐项填）") },
+                    placeholder = { Text("粘贴 https://.../#node=...&token=...&psk=...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = relayUrl,
                     onValueChange = { relayUrl = it },
@@ -619,6 +725,9 @@ private fun SettingsDialog(
                     valueRange = 11f..18f,
                     steps = 6
                 )
+                TextButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
+                    Text("检查 APK 新版本（覆盖安装保留配置）", color = AccentBlue, fontSize = 13.sp)
+                }
             }
         },
         confirmButton = {
