@@ -4,9 +4,6 @@ on:
   push:
     branches: [ main, master ]
     tags: [ "v*" ]
-    paths:
-      - "android/**"
-      - ".github/workflows/build-apk.yml"
   pull_request:
     paths:
       - "android/**"
@@ -38,18 +35,19 @@ jobs:
           gradle-version: "8.7"
 
       - name: Decode persistent signing keystore (if configured)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/android/release.keystore"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/android/release.keystore"
+            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/android/release.keystore" >> "$GITHUB_ENV"
+          fi
 
       - name: Run JVM unit tests (E2E crypto & reply extractor)
         run: gradle testDebugUnitTest --stacktrace
 
       - name: Build Debug & Release APKs
         env:
-          KEYSTORE_FILE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && format('{0}/android/release.keystore', github.workspace) || '' }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
