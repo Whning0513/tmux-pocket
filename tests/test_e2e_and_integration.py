@@ -132,7 +132,7 @@ def test_relay_and_agent_integration() -> None:
             sessions=["0", "1", "2", "3"],
         )
         viewer_online, next_sleep, executed = agent.sync_once()
-        assert viewer_online is False and next_sleep == 60.0 and executed == 0
+        assert viewer_online is False and next_sleep == 15.0 and executed == 0
 
         # 4. Phone client opens app -> viewer_online_until = now + 15s
         code, poll_data = http_json(

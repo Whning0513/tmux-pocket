@@ -453,7 +453,7 @@ class TmuxPocketAgent:
         capture_lines: int = 400,
         active_poll: float = 1.0,
         steady_poll: float = 1.0,
-        idle_poll: float = 60.0,
+        idle_poll: float = 15.0,
         http_timeout: float = 10.0,
     ) -> None:
         self.relay_url = relay_url.rstrip("/")
@@ -718,7 +718,7 @@ def main() -> int:
     capture_lines = int(os.environ.get("CAPTURE_LINES", "400"))
     active_poll = float(os.environ.get("ACTIVE_POLL", "1.0"))
     steady_poll = float(os.environ.get("STEADY_POLL", "1.0"))
-    idle_poll = float(os.environ.get("IDLE_POLL", "60.0"))
+    idle_poll = float(os.environ.get("IDLE_POLL", "15.0"))
     http_timeout = float(os.environ.get("HTTP_TIMEOUT", "10"))
 
     if not relay_url:

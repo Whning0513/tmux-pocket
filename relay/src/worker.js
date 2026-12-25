@@ -79,6 +79,47 @@ export class PocketRelayDO {
     this.state = state;
     this.env = env;
     this.nodes = new Map();
+    this._loaded = false;
+  }
+
+  async _ensureLoaded() {
+    if (this._loaded) return;
+    this._loaded = true;
+    try {
+      const saved = await this.state.storage.get("nodes_meta");
+      if (saved && typeof saved === "object") {
+        for (const [id, meta] of Object.entries(saved)) {
+          this.nodes.set(id, {
+            node_id: id,
+            active_session: meta.active_session || "0",
+            available_sessions: Array.isArray(meta.available_sessions) ? meta.available_sessions : ["0", "1", "2", "3", "4", "5", "6", "7"],
+            viewer_online_until: Number(meta.viewer_online_until) || 0,
+            force_refresh_until: 0,
+            agent_last_seen: Number(meta.agent_last_seen) || 0,
+            telemetry_enc: typeof meta.telemetry_enc === "string" ? meta.telemetry_enc : "",
+            acked_cmd_ids: [],
+            sessions: {},
+            cmd_queue: [],
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  async _persistMeta() {
+    try {
+      const out = {};
+      for (const [id, n] of this.nodes.entries()) {
+        out[id] = {
+          active_session: n.active_session,
+          available_sessions: n.available_sessions,
+          viewer_online_until: n.viewer_online_until,
+          agent_last_seen: n.agent_last_seen,
+          telemetry_enc: n.telemetry_enc || "",
+        };
+      }
+      await this.state.storage.put("nodes_meta", out);
+    } catch (_) {}
   }
 
   getNode(nodeId) {
@@ -103,6 +144,7 @@ export class PocketRelayDO {
   }
 
   async fetch(request) {
+    await this._ensureLoaded();
     const url = new URL(request.url);
     const nodeId = url.searchParams.get("node_id") || "default";
     const node = this.getNode(nodeId);
@@ -170,6 +212,7 @@ export class PocketRelayDO {
       if (forceRefresh && typeof body.screen_enc === "string" && body.screen_enc.length > 0 && sess === node.active_session) {
         node.force_refresh_until = 0;
       }
+      await this._persistMeta();
       return jsonResponse({
         ok: true,
         server_time: now,
@@ -195,6 +238,7 @@ export class PocketRelayDO {
       if (body.force_refresh) {
         node.force_refresh_until = now + 8;
       }
+      await this._persistMeta();
       const sess = node.sessions[node.active_session] || { screen_enc: "", updated_at: 0, seq: 0 };
       const lagMs = node.agent_last_seen > 0 ? Math.max(0, (now - node.agent_last_seen) * 1000) : 0;
       const knownNodes = [];
