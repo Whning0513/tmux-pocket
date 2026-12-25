@@ -454,7 +454,9 @@ class TmuxPocketAgent:
         active_poll: float = 1.0,
         steady_poll: float = 1.0,
         idle_poll: float = 10.0,
-        http_timeout: float = 10.0,
+        http_timeout: float = 15.0,
+        max_uptime_sec: float = 7200.0,
+        stall_exit_sec: float = 120.0,
     ) -> None:
         self.relay_url = relay_url.rstrip("/")
         self.node_id = node_id
@@ -466,6 +468,8 @@ class TmuxPocketAgent:
         self.steady_poll = steady_poll
         self.idle_poll = idle_poll
         self.http_timeout = http_timeout
+        self.max_uptime_sec = max_uptime_sec
+        self.stall_exit_sec = stall_exit_sec
 
         discovered = self._current_sessions()
         self.active_session = discovered[0] if discovered else "0"
@@ -477,7 +481,9 @@ class TmuxPocketAgent:
         self._pending_acks: List[str] = []
         self._preload_queue: List[str] = []
         self._need_preload_all = True
-        self._last_change_mono = time.monotonic()
+        self._start_mono = time.monotonic()
+        self._last_ok_mono = self._start_mono
+        self._last_change_mono = self._start_mono
         self._last_telemetry_mono = 0.0
 
     def _current_sessions(self) -> List[str]:
@@ -693,9 +699,15 @@ class TmuxPocketAgent:
 
             try:
                 _, next_sleep, _ = self.sync_once()
+                self._last_ok_mono = time.monotonic()
                 if self._consecutive_errors > 0:
                     logging.info("Reconnected to relay after %d error(s)", self._consecutive_errors)
                     self._consecutive_errors = 0
+                if self.max_uptime_sec > 0 and not self._pending_acks:
+                    uptime = time.monotonic() - self._start_mono
+                    if uptime >= self.max_uptime_sec:
+                        logging.info("Scheduled periodic recycle after %.0fs uptime", uptime)
+                        break
             except urllib.error.HTTPError as exc:
                 self._consecutive_errors += 1
                 backoff = 0.5 if self._consecutive_errors == 1 else min(15.0, 2.0 * self._consecutive_errors)
@@ -709,6 +721,10 @@ class TmuxPocketAgent:
                 backoff = 0.5 if self._consecutive_errors == 1 else min(15.0, 2.0 * self._consecutive_errors)
                 logging.warning("Relay unreachable (%s), retrying in %.1fs", exc, backoff)
                 next_sleep = backoff
+
+            if self.stall_exit_sec > 0 and (time.monotonic() - self._last_ok_mono) >= self.stall_exit_sec:
+                logging.error("No successful sync for %.0fs; exiting for clean watchdog restart", self.stall_exit_sec)
+                break
 
         logging.info("tmux-pocket agent stopped cleanly.")
 
@@ -731,6 +747,8 @@ def main() -> int:
     steady_poll = float(os.environ.get("STEADY_POLL", "1.0"))
     idle_poll = float(os.environ.get("IDLE_POLL", "10.0"))
     http_timeout = float(os.environ.get("HTTP_TIMEOUT", "15"))
+    max_uptime_sec = float(os.environ.get("MAX_UPTIME_SEC", "7200"))
+    stall_exit_sec = float(os.environ.get("STALL_EXIT_SEC", "120"))
 
     if not relay_url:
         logging.error("Missing required environment variable: RELAY_URL")
@@ -750,6 +768,8 @@ def main() -> int:
         steady_poll=steady_poll,
         idle_poll=idle_poll,
         http_timeout=http_timeout,
+        max_uptime_sec=max_uptime_sec,
+        stall_exit_sec=stall_exit_sec,
     )
 
     def _handle_sig(signum: int, _frame: object) -> None:
