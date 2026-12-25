@@ -1,7 +1,7 @@
 import PWA_HTML from "../pwa/index.html";
 
 const VIEWER_TTL_SECONDS = 20;
-const AGENT_ONLINE_THRESHOLD_SECONDS = 25;
+const AGENT_ONLINE_THRESHOLD_SECONDS = 90;
 const MAX_QUEUE_LEN = 64;
 
 const MANIFEST_JSON = JSON.stringify({
@@ -179,7 +179,7 @@ export class PocketRelayDO {
         available_sessions: node.available_sessions,
         need_screen: needScreen,
         force_refresh: forceRefresh,
-        poll_interval: viewerOnline ? 2.5 : 8.0,
+        poll_interval: viewerOnline ? 1.0 : 60.0,
         commands,
       });
     }

@@ -132,7 +132,7 @@ def test_relay_and_agent_integration() -> None:
             sessions=["0", "1", "2", "3"],
         )
         viewer_online, next_sleep, executed = agent.sync_once()
-        assert viewer_online is False and next_sleep == 8.0 and executed == 0
+        assert viewer_online is False and next_sleep == 60.0 and executed == 0
 
         # 4. Phone client opens app -> viewer_online_until = now + 15s
         code, poll_data = http_json(
@@ -147,7 +147,7 @@ def test_relay_and_agent_integration() -> None:
         assert viewer_online is True and next_sleep == 0.05
 
         viewer_online, next_sleep, _ = agent.sync_once()
-        assert viewer_online is True and next_sleep == 0.8
+        assert viewer_online is True and next_sleep == 1.0
 
         # 5. Phone client polls and decrypts screen capture
         client_cipher = E2ECipher(GOLDEN_PSK)

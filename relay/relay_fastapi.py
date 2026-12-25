@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 VIEWER_TTL_SECONDS = 20.0
-AGENT_ONLINE_THRESHOLD_SECONDS = 25.0
+AGENT_ONLINE_THRESHOLD_SECONDS = 90.0
 MAX_QUEUE_LEN = 64
 ALLOWED_SESSIONS = ("0", "1", "2", "3", "4", "5", "6", "7")
 
@@ -169,7 +169,7 @@ class RelayStore:
                 "available_sessions": node["available_sessions"],
                 "need_screen": need_screen,
                 "force_refresh": force_refresh,
-                "poll_interval": 2.5 if viewer_online else 8.0,
+                "poll_interval": 1.0 if viewer_online else 60.0,
                 "commands": commands,
             }
 

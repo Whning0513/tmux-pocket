@@ -439,9 +439,9 @@ class TmuxPocketAgent:
         e2e_psk: str,
         sessions: Optional[List[str]] = None,
         capture_lines: int = 400,
-        active_poll: float = 0.8,
-        steady_poll: float = 3.0,
-        idle_poll: float = 8.0,
+        active_poll: float = 1.0,
+        steady_poll: float = 1.0,
+        idle_poll: float = 60.0,
         http_timeout: float = 10.0,
     ) -> None:
         self.relay_url = relay_url.rstrip("/")
@@ -704,9 +704,9 @@ def main() -> int:
     raw_sessions = os.environ.get("SESSIONS", "*").strip()
     sessions = ["*"] if raw_sessions in ("", "*") else [s.strip() for s in raw_sessions.split(",") if s.strip()]
     capture_lines = int(os.environ.get("CAPTURE_LINES", "400"))
-    active_poll = float(os.environ.get("ACTIVE_POLL", "0.8"))
-    steady_poll = float(os.environ.get("STEADY_POLL", "3.0"))
-    idle_poll = float(os.environ.get("IDLE_POLL", "8.0"))
+    active_poll = float(os.environ.get("ACTIVE_POLL", "1.0"))
+    steady_poll = float(os.environ.get("STEADY_POLL", "1.0"))
+    idle_poll = float(os.environ.get("IDLE_POLL", "60.0"))
     http_timeout = float(os.environ.get("HTTP_TIMEOUT", "10"))
 
     if not relay_url:

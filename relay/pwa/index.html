@@ -796,12 +796,13 @@
         <div id="aliasGrid" class="alias-grid"></div>
       </div>
       <div class="field">
-        <label for="cfgPollSec">自动刷新策略</label>
+        <label for="cfgPollSec">前台刷新频率（后台自动暂停，Agent 退回 60s 心跳）</label>
         <select id="cfgPollSec">
-          <option value="0" selected>自适应（流式 0.8s / 静止 3s，推荐）</option>
-          <option value="2">固定 2 秒</option>
-          <option value="5">固定 5 秒</option>
-          <option value="10">固定 10 秒</option>
+          <option value="1" selected>1 秒（实时推荐）</option>
+          <option value="0">自适应（0.8s / 3s）</option>
+          <option value="2">2 秒</option>
+          <option value="5">5 秒</option>
+          <option value="10">10 秒</option>
         </select>
       </div>
       <div class="field">
@@ -1296,7 +1297,7 @@
           psk: saved.psk || "",
           customRegex: saved.customRegex || "",
           fontSize: Number(saved.fontSize) || 12,
-          pollSec: saved.pollSec !== undefined ? Number(saved.pollSec) : 0,
+          pollSec: saved.pollSec !== undefined ? Number(saved.pollSec) : 1,
           recentNodes: Array.isArray(saved.recentNodes) ? saved.recentNodes : [],
           aliases: saved.aliases && typeof saved.aliases === "object" ? saved.aliases : {},
           phrases: Array.isArray(saved.phrases) && saved.phrases.length > 0 ? saved.phrases : [...DEFAULT_PHRASES],
@@ -1309,7 +1310,7 @@
           psk: "",
           customRegex: "",
           fontSize: 12,
-          pollSec: 0,
+          pollSec: 1,
           recentNodes: [],
           aliases: {},
           phrases: [...DEFAULT_PHRASES],
@@ -1993,7 +1994,7 @@
       document.getElementById("cfgNodeId").value = config.nodeId || "default";
       document.getElementById("cfgToken").value = config.token || "";
       document.getElementById("cfgPsk").value = config.psk || "";
-      document.getElementById("cfgPollSec").value = String(config.pollSec !== undefined ? config.pollSec : 0);
+      document.getElementById("cfgPollSec").value = String(config.pollSec !== undefined ? config.pollSec : 1);
       document.getElementById("cfgPhrases").value = (config.phrases || DEFAULT_PHRASES).join("\n");
       document.getElementById("cfgRegex").value = config.customRegex || "";
       document.getElementById("cfgFontSize").value = String(config.fontSize || 12);

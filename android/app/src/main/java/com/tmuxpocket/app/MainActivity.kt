@@ -1455,9 +1455,9 @@ private fun SettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("刷新策略", color = TextMuted, fontSize = 12.sp)
+                Text("前台刷新频率（后台暂停，Agent 退回 60s）", color = TextMuted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(0 to "自适应", 2 to "2s", 5 to "5s", 10 to "10s").forEach { (sec, label) ->
+                    listOf(1 to "1s", 0 to "自适应", 2 to "2s", 5 to "5s", 10 to "10s").forEach { (sec, label) ->
                         QuickPill(
                             label = label,
                             textColor = if (pollSec == sec) AccentBlue else TextMuted,
