@@ -215,11 +215,20 @@ private fun TmuxPocketScreen(store: ConfigStore) {
         }
     }
 
-    LaunchedEffect(isNearBottom) {
-        autoStick = isNearBottom
+    LaunchedEffect(listState.isScrollInProgress, isNearBottom) {
+        if (listState.isScrollInProgress || isNearBottom) {
+            autoStick = isNearBottom
+        }
     }
 
-    LaunchedEffect(blocks.size, activeSession) {
+    LaunchedEffect(activeSession) {
+        autoStick = true
+        if (blocks.isNotEmpty()) {
+            listState.scrollToItem(blocks.lastIndex)
+        }
+    }
+
+    LaunchedEffect(blocks.size, currentText) {
         if (autoStick && blocks.isNotEmpty()) {
             listState.scrollToItem(blocks.lastIndex)
         }
@@ -235,9 +244,10 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     suspend fun pollOnce(requestAll: Boolean, forceRefresh: Boolean = false) {
         val c = client ?: return
         val e2e = cipher ?: return
+        val reqSession = activeSession
         try {
             val res = c.poll(
-                activeSession = activeSession,
+                activeSession = reqSession,
                 extendViewer = true,
                 includeAll = requestAll || !hasPreloadedAll,
                 forceRefresh = forceRefresh,
@@ -335,12 +345,13 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 }
             }
 
+            val respSession = res.activeSession.ifEmpty { reqSession }
             if (res.screenEnc.isNotEmpty()) {
-                val prev = screenCache[activeSession]
-                if (prev == null || prev.seq != res.screenSeq) {
+                val prev = screenCache[respSession]
+                if (forceRefresh || prev == null || prev.seq != res.screenSeq) {
                     lastActivityMs = System.currentTimeMillis()
                     val plain = withContext(Dispatchers.Default) { e2e.decryptText(res.screenEnc) }
-                    screenCache[activeSession] = CachedScreen(plain, res.screenSeq)
+                    screenCache[respSession] = CachedScreen(plain, res.screenSeq)
                 }
             }
         } catch (e: Exception) {
@@ -414,8 +425,8 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                         screenCache[target] = CachedScreen(plain, seq)
                     }
                 }
-                delay(900L)
-                pollOnce(requestAll = false)
+                delay(800L)
+                pollOnce(requestAll = false, forceRefresh = !screenCache.containsKey(target))
             } catch (e: Exception) {
                 errorBanner = e.message
             }

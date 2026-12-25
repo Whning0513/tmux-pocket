@@ -117,6 +117,7 @@ class RelayStore:
                     if node["active_session"] not in clean_list:
                         node["active_session"] = clean_list[0]
 
+            now_ms = int(now * 1000)
             screens_enc = body.get("screens_enc")
             if isinstance(screens_enc, dict):
                 for k, v in screens_enc.items():
@@ -126,7 +127,7 @@ class RelayStore:
                             node["sessions"][ks] = {"screen_enc": "", "updated_at": 0.0, "seq": 0}
                         node["sessions"][ks]["screen_enc"] = v
                         node["sessions"][ks]["updated_at"] = now
-                        node["sessions"][ks]["seq"] += 1
+                        node["sessions"][ks]["seq"] = max(node["sessions"][ks]["seq"] + 1, now_ms)
 
             sess = str(body.get("session", node["active_session"]))
             screen_enc = body.get("screen_enc")
@@ -136,7 +137,7 @@ class RelayStore:
                 entry = node["sessions"][sess]
                 entry["screen_enc"] = screen_enc
                 entry["updated_at"] = now
-                entry["seq"] += 1
+                entry["seq"] = max(entry["seq"] + 1, now_ms)
 
             telemetry_enc = body.get("telemetry_enc")
             if isinstance(telemetry_enc, str) and len(telemetry_enc) > 0:

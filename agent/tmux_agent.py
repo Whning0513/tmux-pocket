@@ -639,6 +639,7 @@ class TmuxPocketAgent:
             self._last_change_mono = now_mono
             return True, 0.05, executed
         if self.viewer_online and (session_changed or need_refresh):
+            self._last_hashes.pop(self.active_session, None)
             self._last_change_mono = now_mono
             return True, 0.05, executed
         if executed > 0:

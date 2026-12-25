@@ -1595,9 +1595,10 @@
         updateHeaderMeta(false, 0);
         return;
       }
+      const reqSession = activeSession;
       try {
         const data = await apiFetch("/api/client/poll", {
-          active_session: activeSession,
+          active_session: reqSession,
           extend_viewer: true,
           include_all: requestAll || !hasPreloadedAll,
           force_refresh: forceRefresh,
@@ -1692,20 +1693,23 @@
           }
         }
 
-        // Active session update (only decrypt/render when seq actually changed)
+        // Active session update (bound to the requested session to avoid tab-switch race)
+        const respSession = String(data.active_session || reqSession);
         if (data.screen_enc) {
-          const prev = screenCache.get(activeSession);
-          if (!prev || prev.seq !== data.screen_seq) {
+          const prev = screenCache.get(respSession);
+          if (forceRefresh || !prev || prev.seq !== data.screen_seq) {
             lastActivityMs = Date.now();
             const plain = await cipher.decryptText(data.screen_enc);
-            screenCache.set(activeSession, {
+            screenCache.set(respSession, {
               text: plain,
               seq: data.screen_seq,
               scrollTop: prev ? prev.scrollTop : undefined,
             });
-            renderActiveSession(false);
+            if (respSession === activeSession) {
+              renderActiveSession(false);
+            }
           }
-        } else if (!screenCache.has(activeSession)) {
+        } else if (respSession === activeSession && !screenCache.has(activeSession)) {
           renderActiveSession(false);
         }
       } catch (err) {
@@ -1762,7 +1766,7 @@
           }
         }
         // Trigger a quick follow-up refresh so agent captures fresh pane if stale
-        setTimeout(() => pollOnce(false), 900);
+        setTimeout(() => pollOnce(false, !screenCache.has(session)), 800);
       } catch (err) {
         setBanner(err.message || String(err));
       }

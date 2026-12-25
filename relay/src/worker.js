@@ -122,6 +122,7 @@ export class PocketRelayDO {
         }
       }
 
+      const nowMs = Date.now();
       if (body.screens_enc && typeof body.screens_enc === "object") {
         for (const [k, v] of Object.entries(body.screens_enc)) {
           if (isValidSessionName(k) && typeof v === "string" && v.length > 0) {
@@ -130,7 +131,7 @@ export class PocketRelayDO {
             }
             node.sessions[k].screen_enc = v;
             node.sessions[k].updated_at = now;
-            node.sessions[k].seq += 1;
+            node.sessions[k].seq = Math.max((node.sessions[k].seq || 0) + 1, nowMs);
           }
         }
       }
@@ -143,7 +144,7 @@ export class PocketRelayDO {
         const entry = node.sessions[sess];
         entry.screen_enc = body.screen_enc;
         entry.updated_at = now;
-        entry.seq += 1;
+        entry.seq = Math.max((entry.seq || 0) + 1, nowMs);
       }
 
       if (typeof body.telemetry_enc === "string" && body.telemetry_enc.length > 0) {
