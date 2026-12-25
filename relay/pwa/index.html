@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0d1117" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>tmux-pocket v1.5</title>
+  <title>tmux-pocket v1.6</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <style>
@@ -316,6 +316,24 @@
     .gpu-bar-fill.high { background: var(--yellow); }
     .gpu-bar-fill.full { background: var(--red); }
     .gpu-sub { font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; }
+    .gpu-owners {
+      margin-top: 5px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .gpu-owner-tag {
+      padding: 2px 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 10.5px;
+    }
+    .gpu-owner-tag.mine {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
     .node-row {
       display: flex;
       align-items: center;
@@ -747,7 +765,7 @@
   <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal">
       <div class="modal-header">
-        <h2 class="modal-title">连接、小标题与惯用语设置 (v1.5)</h2>
+        <h2 class="modal-title">连接、小标题与惯用语设置 (v1.6)</h2>
         <button id="closeSettings" class="modal-close" type="button">关闭</button>
       </div>
       <div class="field">
@@ -776,11 +794,12 @@
         <div id="aliasGrid" class="alias-grid"></div>
       </div>
       <div class="field">
-        <label for="cfgPollSec">自动刷新间隔</label>
+        <label for="cfgPollSec">自动刷新策略</label>
         <select id="cfgPollSec">
-          <option value="2">2 秒（高频）</option>
-          <option value="5" selected>5 秒（推荐，省流不卡）</option>
-          <option value="10">10 秒（超省流）</option>
+          <option value="0" selected>自适应（流式 0.8s / 静止 3s，推荐）</option>
+          <option value="2">固定 2 秒</option>
+          <option value="5">固定 5 秒</option>
+          <option value="10">固定 10 秒</option>
         </select>
       </div>
       <div class="field">
@@ -1160,15 +1179,18 @@
       return `${prefix}：${head}（共 ${(text || "").length} chars）`;
     }
 
-    function renderTerminalBlocks(rawText) {
+    function buildTerminalBlocks(rawText) {
       const lines = rawText.replace(/\r\n/g, "\n").split("\n");
       const plainLines = lines.map((l) => stripAnsi(l));
-      let html = "";
+      const blocks = [];
       let i = 0;
 
       while (i < lines.length) {
         if (HR_LINE_RE.test(plainLines[i])) {
-          html += `<div class="t-hr-row"><span class="t-gutter" data-line="${i}" title="点击从第 ${i + 1} 行复制到末尾">${i + 1}</span><hr class="t-hr" /></div>`;
+          blocks.push({
+            sig: `H:${i}`,
+            html: `<div class="t-hr-row"><span class="t-gutter" data-line="${i}" title="点击从第 ${i + 1} 行复制到末尾">${i + 1}</span><hr class="t-hr" /></div>`,
+          });
           i++;
           continue;
         }
@@ -1194,16 +1216,17 @@
             }
             if (parsedRows.length >= 2) {
               const cols = Math.max(...parsedRows.map((r) => r.length));
-              html += `<div class="term-table-wrap"><table class="term-table">`;
+              let thtml = `<div class="term-table-wrap"><table class="term-table">`;
               parsedRows.forEach((row, rIdx) => {
                 const tag = (rIdx === 0 && (headerIdx === 0 || parsedRows.length >= 2)) ? "th" : "td";
-                html += "<tr>";
+                thtml += "<tr>";
                 for (let c = 0; c < cols; c++) {
-                  html += `<${tag}>${ansiToHtml(row[c] || "")}</${tag}>`;
+                  thtml += `<${tag}>${ansiToHtml(row[c] || "")}</${tag}>`;
                 }
-                html += "</tr>";
+                thtml += "</tr>";
               });
-              html += "</table></div>";
+              thtml += "</table></div>";
+              blocks.push({ sig: `T:${i}:${thtml}`, html: thtml });
               i = j;
               continue;
             }
@@ -1211,10 +1234,38 @@
         }
 
         const lineHtml = ansiToHtml(lines[i]) || "&nbsp;";
-        html += `<div class="t-line"><span class="t-gutter" data-line="${i}" title="点击从第 ${i + 1} 行复制到末尾">${i + 1}</span><span class="t-content">${lineHtml}</span></div>`;
+        blocks.push({
+          sig: `L:${i}:${lines[i]}`,
+          html: `<div class="t-line"><span class="t-gutter" data-line="${i}" title="点击从第 ${i + 1} 行复制到末尾">${i + 1}</span><span class="t-content">${lineHtml}</span></div>`,
+        });
         i++;
       }
-      return html;
+      return blocks;
+    }
+
+    function patchTerminalDom(container, rawText) {
+      const blocks = buildTerminalBlocks(rawText);
+      const children = container.children;
+      // Incremental DOM patch: reuse unchanged leading/middle rows so selection & CPU stay silky smooth
+      for (let idx = 0; idx < blocks.length; idx++) {
+        const blk = blocks[idx];
+        const existing = children[idx];
+        if (existing && existing.dataset.sig === blk.sig) {
+          continue;
+        }
+        const tpl = document.createElement("template");
+        tpl.innerHTML = blk.html;
+        const nextEl = tpl.content.firstElementChild;
+        nextEl.dataset.sig = blk.sig;
+        if (existing) {
+          container.replaceChild(nextEl, existing);
+        } else {
+          container.appendChild(nextEl);
+        }
+      }
+      while (container.children.length > blocks.length) {
+        container.removeChild(container.lastElementChild);
+      }
     }
 
     // =========================================================================
@@ -1243,7 +1294,7 @@
           psk: saved.psk || "",
           customRegex: saved.customRegex || "",
           fontSize: Number(saved.fontSize) || 12,
-          pollSec: Number(saved.pollSec) || 5,
+          pollSec: saved.pollSec !== undefined ? Number(saved.pollSec) : 0,
           recentNodes: Array.isArray(saved.recentNodes) ? saved.recentNodes : [],
           aliases: saved.aliases && typeof saved.aliases === "object" ? saved.aliases : {},
           phrases: Array.isArray(saved.phrases) && saved.phrases.length > 0 ? saved.phrases : [...DEFAULT_PHRASES],
@@ -1256,7 +1307,7 @@
           psk: "",
           customRegex: "",
           fontSize: 12,
-          pollSec: 5,
+          pollSec: 0,
           recentNodes: [],
           aliases: {},
           phrases: [...DEFAULT_PHRASES],
@@ -1280,6 +1331,7 @@
     let knownNodes = [];
     let pendingCmdIds = new Set();
     let hasPreloadedAll = false;
+    let lastActivityMs = Date.now();
     let autoStick = true;
     let wrapMode = true;
     let isPointerSelecting = false;
@@ -1396,7 +1448,7 @@
       const entry = screenCache.get(activeSession);
       const shouldStick = !restoreSavedScroll && (autoStick || isNearBottom());
       if (entry && entry.text) {
-        elTerminal.innerHTML = renderTerminalBlocks(entry.text);
+        patchTerminalDom(elTerminal, entry.text);
         if (restoreSavedScroll && typeof entry.scrollTop === "number") {
           elTerminal.scrollTop = entry.scrollTop;
           autoStick = isNearBottom();
@@ -1642,6 +1694,7 @@
         if (data.screen_enc) {
           const prev = screenCache.get(activeSession);
           if (!prev || prev.seq !== data.screen_seq) {
+            lastActivityMs = Date.now();
             const plain = await cipher.decryptText(data.screen_enc);
             screenCache.set(activeSession, {
               text: plain,
@@ -1662,7 +1715,10 @@
     function schedulePoll() {
       clearTimeout(pollTimer);
       if (document.hidden) return;
-      const intervalMs = Math.max(1500, (Number(config.pollSec) || 5) * 1000);
+      const cfgSec = Number(config.pollSec);
+      const intervalMs = cfgSec > 0
+        ? Math.max(800, cfgSec * 1000)
+        : (Date.now() - lastActivityMs < 20000 ? 800 : 3000);
       pollTimer = setTimeout(async () => {
         await pollOnce(false);
         schedulePoll();
@@ -1683,6 +1739,7 @@
       if (prevEntry) prevEntry.scrollTop = elTerminal.scrollTop;
 
       activeSession = session;
+      lastActivityMs = Date.now();
       delete sessionBadges[session];
       const idx = availableSessions.indexOf(session);
       if (idx >= 0) tabPage = Math.floor(idx / 4);
@@ -1723,8 +1780,9 @@
           payload_enc: payloadEnc,
         });
         if (res && res.id) pendingCmdIds.add(res.id);
+        lastActivityMs = Date.now();
         showToast(type === "text" ? formatPreviewToast("已发送成功", payload) : `已发送按键：${payload}`);
-        setTimeout(() => pollOnce(false), 1100);
+        setTimeout(() => { pollOnce(false); schedulePoll(); }, 700);
       } catch (err) {
         showToast("发送失败: " + (err.message || err));
       }
@@ -1792,10 +1850,17 @@
       box.innerHTML = latestGpus.map((g) => {
         const pct = g.mem_total > 0 ? Math.min(100, Math.round((g.mem_used / g.mem_total) * 100)) : 0;
         const barCls = pct >= 90 ? "full" : (pct >= 60 ? "high" : "");
+        const ownersHtml = Array.isArray(g.owners) && g.owners.length > 0
+          ? `<div class="gpu-owners">${g.owners.map((o) => {
+              const gb = (o.mem_mib / 1024).toFixed(1);
+              return `<span class="gpu-owner-tag">${escapeHtml(o.user)} ${gb}G</span>`;
+            }).join("")}</div>`
+          : `<div class="gpu-owners"><span class="gpu-owner-tag" style="color:var(--green);border-color:var(--green);">空闲</span></div>`;
         return `<div class="gpu-card">
           <div class="gpu-head"><span>GPU ${g.index} · ${escapeHtml(g.name || "")}</span><span>${g.util}% · ${g.temp}°C</span></div>
           <div class="gpu-bar-bg"><div class="gpu-bar-fill ${barCls}" style="width:${pct}%"></div></div>
           <div class="gpu-sub"><span>显存 ${g.mem_used} / ${g.mem_total} MiB</span><span>${pct}%</span></div>
+          ${ownersHtml}
         </div>`;
       }).join("");
     }
@@ -1922,7 +1987,7 @@
       document.getElementById("cfgNodeId").value = config.nodeId || "default";
       document.getElementById("cfgToken").value = config.token || "";
       document.getElementById("cfgPsk").value = config.psk || "";
-      document.getElementById("cfgPollSec").value = String(config.pollSec || 5);
+      document.getElementById("cfgPollSec").value = String(config.pollSec !== undefined ? config.pollSec : 0);
       document.getElementById("cfgPhrases").value = (config.phrases || DEFAULT_PHRASES).join("\n");
       document.getElementById("cfgRegex").value = config.customRegex || "";
       document.getElementById("cfgFontSize").value = String(config.fontSize || 12);
@@ -1967,7 +2032,7 @@
       const nodeId = document.getElementById("cfgNodeId").value.trim() || "default";
       const token = document.getElementById("cfgToken").value.trim();
       const psk = document.getElementById("cfgPsk").value.trim();
-      const pollSec = Number(document.getElementById("cfgPollSec").value) || 5;
+      const pollSec = Number(document.getElementById("cfgPollSec").value);
       const customRegex = document.getElementById("cfgRegex").value.trim();
       const fontSize = Number(document.getElementById("cfgFontSize").value) || 12;
       const phrases = document.getElementById("cfgPhrases").value

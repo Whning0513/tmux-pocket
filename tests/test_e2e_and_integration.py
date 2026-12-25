@@ -147,7 +147,7 @@ def test_relay_and_agent_integration() -> None:
         assert viewer_online is True and next_sleep == 0.05
 
         viewer_online, next_sleep, _ = agent.sync_once()
-        assert viewer_online is True and next_sleep == 2.5
+        assert viewer_online is True and next_sleep == 0.8
 
         # 5. Phone client polls and decrypts screen capture
         client_cipher = E2ECipher(GOLDEN_PSK)

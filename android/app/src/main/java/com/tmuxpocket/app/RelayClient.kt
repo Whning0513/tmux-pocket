@@ -15,6 +15,11 @@ data class ScreenSnapshot(
     val seq: Long,
 )
 
+data class GpuOwner(
+    val user: String,
+    val memMib: Int,
+)
+
 data class GpuInfo(
     val index: Int,
     val name: String,
@@ -22,6 +27,7 @@ data class GpuInfo(
     val memTotal: Int,
     val util: Int,
     val temp: Int,
+    val owners: List<GpuOwner> = emptyList(),
 )
 
 data class NodeSummary(

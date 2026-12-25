@@ -187,12 +187,12 @@ _BADGE_DONE_RE = re.compile(r"(ALL TESTS PASSED|全部完赛|已全部跑完|V2_
 
 
 def query_gpu_stats() -> List[dict]:
-    """Read-only nvidia-smi telemetry (never allocates GPU memory)."""
+    """Read-only nvidia-smi telemetry with per-GPU user memory ownership."""
     try:
         proc = subprocess.run(
             [
                 "nvidia-smi",
-                "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu",
+                "--query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu,temperature.gpu",
                 "--format=csv,noheader,nounits",
             ],
             stdout=subprocess.PIPE,
@@ -203,24 +203,82 @@ def query_gpu_stats() -> List[dict]:
         )
         if proc.returncode != 0:
             return []
-        gpus = []
+        gpus: List[dict] = []
+        uuid_to_gpu: Dict[str, dict] = {}
         for line in proc.stdout.splitlines():
             parts = [p.strip() for p in line.split(",")]
-            if len(parts) < 6:
+            if len(parts) < 7:
                 continue
             try:
-                gpus.append(
-                    {
-                        "index": int(parts[0]),
-                        "name": parts[1],
-                        "mem_used": int(float(parts[2])),
-                        "mem_total": int(float(parts[3])),
-                        "util": int(float(parts[4])),
-                        "temp": int(float(parts[5])),
-                    }
-                )
+                item = {
+                    "index": int(parts[0]),
+                    "name": parts[2],
+                    "mem_used": int(float(parts[3])),
+                    "mem_total": int(float(parts[4])),
+                    "util": int(float(parts[5])),
+                    "temp": int(float(parts[6])),
+                    "owners": [],
+                }
+                gpus.append(item)
+                uuid_to_gpu[parts[1]] = item
             except ValueError:
                 continue
+
+        # Query compute processes to attribute GPU memory by Linux username
+        if uuid_to_gpu:
+            apps = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-compute-apps=gpu_uuid,pid,used_memory",
+                    "--format=csv,noheader,nounits",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if apps.returncode == 0:
+                raw_apps: List[Tuple[str, str, int]] = []
+                pids: List[str] = []
+                for line in apps.stdout.splitlines():
+                    parts = [p.strip() for p in line.split(",")]
+                    if len(parts) < 3 or parts[0] not in uuid_to_gpu:
+                        continue
+                    try:
+                        mem = int(float(parts[2]))
+                    except ValueError:
+                        mem = 0
+                    raw_apps.append((parts[0], parts[1], mem))
+                    pids.append(parts[1])
+
+                pid_to_user: Dict[str, str] = {}
+                if pids:
+                    ps_proc = subprocess.run(
+                        ["ps", "-o", "pid=,user=", "-p", ",".join(set(pids))],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        timeout=3,
+                        check=False,
+                    )
+                    if ps_proc.returncode == 0:
+                        for pline in ps_proc.stdout.splitlines():
+                            pp = pline.strip().split(None, 1)
+                            if len(pp) == 2:
+                                pid_to_user[pp[0]] = pp[1]
+
+                per_gpu_owners: Dict[str, Dict[str, int]] = {}
+                for guuid, pid, mem in raw_apps:
+                    user = pid_to_user.get(pid, f"pid:{pid}")
+                    bucket = per_gpu_owners.setdefault(guuid, {})
+                    bucket[user] = bucket.get(user, 0) + mem
+
+                for guuid, bucket in per_gpu_owners.items():
+                    sorted_owners = sorted(bucket.items(), key=lambda kv: -kv[1])
+                    uuid_to_gpu[guuid]["owners"] = [
+                        {"user": u, "mem_mib": m} for u, m in sorted_owners
+                    ]
         return gpus
     except Exception:
         return []
@@ -381,7 +439,8 @@ class TmuxPocketAgent:
         e2e_psk: str,
         sessions: Optional[List[str]] = None,
         capture_lines: int = 400,
-        active_poll: float = 2.5,
+        active_poll: float = 0.8,
+        steady_poll: float = 3.0,
         idle_poll: float = 8.0,
         http_timeout: float = 10.0,
     ) -> None:
@@ -392,6 +451,7 @@ class TmuxPocketAgent:
         self.sessions = sessions  # None or ["*"] means auto-discover all running tmux sessions
         self.capture_lines = capture_lines
         self.active_poll = active_poll
+        self.steady_poll = steady_poll
         self.idle_poll = idle_poll
         self.http_timeout = http_timeout
 
@@ -404,6 +464,8 @@ class TmuxPocketAgent:
         self._last_tail_hashes: Dict[str, str] = {}
         self._pending_acks: List[str] = []
         self._need_preload_all = True
+        self._last_change_mono = time.monotonic()
+        self._last_telemetry_mono = 0.0
 
     def _current_sessions(self) -> List[str]:
         base = ["0", "1", "2", "3", "4", "5", "6", "7"]
@@ -521,6 +583,8 @@ class TmuxPocketAgent:
             body["ack_cmd_ids"] = list(self._pending_acks)
             self._pending_acks.clear()
 
+        now_mono = time.monotonic()
+        content_changed = False
         if self.viewer_online or force_capture:
             if self._need_preload_all:
                 screens_enc: Dict[str, str] = {}
@@ -532,18 +596,25 @@ class TmuxPocketAgent:
                         screens_enc[s] = enc
                 if screens_enc:
                     body["screens_enc"] = screens_enc
+                    content_changed = True
                 self._need_preload_all = False
             else:
                 enc = self._capture_if_changed(self.active_session, force=force_capture)
                 if enc:
                     body["screen_enc"] = enc
+                    content_changed = True
 
-            # E2E-encrypted telemetry (GPU stats + per-session badge hashes/status)
-            gpus = query_gpu_stats()
-            session_meta = self._scan_session_meta(available)
-            body["telemetry_enc"] = self.cipher.encrypt_text(
-                json.dumps({"gpus": gpus, "sessions": session_meta}, ensure_ascii=False)
-            )
+            # Throttle GPU + multi-session badge telemetry to once every 4s for low overhead
+            if now_mono - self._last_telemetry_mono >= 4.0:
+                self._last_telemetry_mono = now_mono
+                gpus = query_gpu_stats()
+                session_meta = self._scan_session_meta(available)
+                body["telemetry_enc"] = self.cipher.encrypt_text(
+                    json.dumps({"gpus": gpus, "sessions": session_meta}, ensure_ascii=False)
+                )
+
+        if content_changed:
+            self._last_change_mono = now_mono
 
         resp = self._post_sync(body)
         new_active = str(resp.get("active_session", self.active_session))
@@ -554,6 +625,7 @@ class TmuxPocketAgent:
         need_refresh = bool(resp.get("need_screen", False)) or bool(resp.get("force_refresh", False))
         if need_refresh:
             self._last_hashes.pop(self.active_session, None)
+            self._last_change_mono = now_mono
 
         was_online = self.viewer_online
         self.viewer_online = bool(resp.get("viewer_online", False))
@@ -562,19 +634,21 @@ class TmuxPocketAgent:
         commands = resp.get("commands") or []
         executed = self._execute_commands(commands)
 
-        # If viewer just woke up, switched session, relay lost memory, or manual refresh requested
         if self.viewer_online and not was_online:
             self._need_preload_all = True
+            self._last_change_mono = now_mono
             return True, 0.05, executed
         if self.viewer_online and (session_changed or need_refresh):
+            self._last_change_mono = now_mono
             return True, 0.05, executed
         if executed > 0:
-            # Force re-capture soon after command execution
             self._last_hashes.pop(self.active_session, None)
-            return self.viewer_online, 0.5, executed
+            self._last_change_mono = now_mono
+            return self.viewer_online, 0.35, executed
 
         if self.viewer_online:
-            return True, self.active_poll, 0
+            burst = (now_mono - self._last_change_mono) < 20.0
+            return True, (self.active_poll if burst else self.steady_poll), 0
         return False, self.idle_poll, 0
 
     def run_forever(self) -> None:
@@ -629,7 +703,8 @@ def main() -> int:
     raw_sessions = os.environ.get("SESSIONS", "*").strip()
     sessions = ["*"] if raw_sessions in ("", "*") else [s.strip() for s in raw_sessions.split(",") if s.strip()]
     capture_lines = int(os.environ.get("CAPTURE_LINES", "400"))
-    active_poll = float(os.environ.get("ACTIVE_POLL", "2.5"))
+    active_poll = float(os.environ.get("ACTIVE_POLL", "0.8"))
+    steady_poll = float(os.environ.get("STEADY_POLL", "3.0"))
     idle_poll = float(os.environ.get("IDLE_POLL", "8.0"))
     http_timeout = float(os.environ.get("HTTP_TIMEOUT", "10"))
 
@@ -648,6 +723,7 @@ def main() -> int:
         sessions=sessions,
         capture_lines=capture_lines,
         active_poll=active_poll,
+        steady_poll=steady_poll,
         idle_poll=idle_poll,
         http_timeout=http_timeout,
     )

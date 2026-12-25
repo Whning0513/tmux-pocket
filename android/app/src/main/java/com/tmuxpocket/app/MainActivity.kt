@@ -151,6 +151,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     var knownNodes by remember { mutableStateOf<List<NodeSummary>>(emptyList()) }
     val pendingCmdIds = remember { mutableSetOf<String>() }
     var hasPreloadedAll by remember { mutableStateOf(false) }
+    var lastActivityMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var agentOnline by remember { mutableStateOf(false) }
     var agentLagMs by remember { mutableLongStateOf(0L) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
@@ -262,6 +263,16 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                         latestGpus = buildList {
                             for (i in 0 until gpuArr.length()) {
                                 val g = gpuArr.optJSONObject(i) ?: continue
+                                val ownersArr = g.optJSONArray("owners")
+                                val owners = buildList {
+                                    if (ownersArr != null) {
+                                        for (j in 0 until ownersArr.length()) {
+                                            val o = ownersArr.optJSONObject(j) ?: continue
+                                            val u = o.optString("user", "")
+                                            if (u.isNotEmpty()) add(GpuOwner(u, o.optInt("mem_mib", 0)))
+                                        }
+                                    }
+                                }
                                 add(
                                     GpuInfo(
                                         index = g.optInt("index", i),
@@ -270,6 +281,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                         memTotal = g.optInt("mem_total", 0),
                                         util = g.optInt("util", 0),
                                         temp = g.optInt("temp", 0),
+                                        owners = owners,
                                     )
                                 )
                             }
@@ -322,6 +334,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             if (res.screenEnc.isNotEmpty()) {
                 val prev = screenCache[activeSession]
                 if (prev == null || prev.seq != res.screenSeq) {
+                    lastActivityMs = System.currentTimeMillis()
                     val plain = withContext(Dispatchers.Default) { e2e.decryptText(res.screenEnc) }
                     screenCache[activeSession] = CachedScreen(plain, res.screenSeq)
                 }
@@ -332,13 +345,18 @@ private fun TmuxPocketScreen(store: ConfigStore) {
         }
     }
 
-    // Lifecycle-aware foreground polling (default 5s, pauses in background)
+    // Lifecycle-aware foreground polling (adaptive 0.8s burst / 3s steady, or fixed interval)
     LaunchedEffect(lifecycleOwner, client, cipher, config.pollSec) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (client != null && cipher != null) {
                 pollOnce(requestAll = true)
                 while (true) {
-                    delay(config.pollSec.coerceIn(2, 15) * 1000L)
+                    val waitMs = if (config.pollSec > 0) {
+                        config.pollSec.coerceIn(1, 15) * 1000L
+                    } else {
+                        if (System.currentTimeMillis() - lastActivityMs < 20_000L) 800L else 3000L
+                    }
+                    delay(waitMs)
                     pollOnce(requestAll = false)
                 }
             }
@@ -359,9 +377,10 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 val res = c.sendCommand(activeSession, type, enc)
                 val cmdId = res.optString("id", "")
                 if (cmdId.isNotEmpty()) pendingCmdIds.add(cmdId)
+                lastActivityMs = System.currentTimeMillis()
                 val msg = if (type == "text") formatPreviewToast("已发送成功", payload) else "已发送按键：$payload"
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                delay(1000L)
+                delay(700L)
                 pollOnce(requestAll = false)
             } catch (e: Exception) {
                 Toast.makeText(context, "发送失败: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -372,6 +391,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     fun switchSession(target: String) {
         if (target == activeSession) return
         activeSession = target
+        lastActivityMs = System.currentTimeMillis()
         sessionBadges.remove(target)
         val idx = availableSessions.indexOf(target)
         if (idx >= 0) tabPage = idx / 4
@@ -995,6 +1015,45 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                         Text("显存 ${g.memUsed} / ${g.memTotal} MiB", color = TextMuted, fontSize = 11.sp)
                                         Text("$pct%", color = TextMuted, fontSize = 11.sp)
                                     }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        if (g.owners.isEmpty()) {
+                                            Surface(
+                                                shape = RectangleShape,
+                                                color = SurfaceColor,
+                                                border = BorderStroke(1.dp, OnlineGreen)
+                                            ) {
+                                                Text(
+                                                    text = "空闲",
+                                                    color = OnlineGreen,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 10.sp,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        } else {
+                                            g.owners.forEach { o ->
+                                                val gb = String.format("%.1fG", o.memMib / 1024.0)
+                                                Surface(
+                                                    shape = RectangleShape,
+                                                    color = SurfaceColor,
+                                                    border = BorderStroke(1.dp, BorderColor)
+                                                ) {
+                                                    Text(
+                                                        text = "${o.user} $gb",
+                                                        color = TextPrimary,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 10.sp,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1355,11 +1414,11 @@ private fun SettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("刷新间隔（秒）", color = TextMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2, 5, 10).forEach { sec ->
+                Text("刷新策略", color = TextMuted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0 to "自适应", 2 to "2s", 5 to "5s", 10 to "10s").forEach { (sec, label) ->
                         QuickPill(
-                            label = "${sec}s",
+                            label = label,
                             textColor = if (pollSec == sec) AccentBlue else TextMuted,
                             borderColor = if (pollSec == sec) AccentBlue else BorderColor,
                         ) { pollSec = sec }

@@ -23,7 +23,7 @@ data class AppConfig(
     val psk: String = "",
     val customRegex: String = "",
     val fontSizeSp: Int = 12,
-    val pollSec: Int = 5,
+    val pollSec: Int = 0, // 0 = adaptive (0.8s burst / 3s steady)
     val recentNodes: List<String> = emptyList(),
     val aliases: Map<String, String> = emptyMap(),
     val phrases: List<String> = DEFAULT_PHRASES,
@@ -63,7 +63,7 @@ class ConfigStore(context: Context) {
             psk = prefs.getString("psk", "") ?: "",
             customRegex = prefs.getString("custom_regex", "") ?: "",
             fontSizeSp = prefs.getInt("font_size_sp", 12).coerceIn(2, 24),
-            pollSec = prefs.getInt("poll_sec", 5).coerceIn(2, 15),
+            pollSec = prefs.getInt("poll_sec", 0).coerceIn(0, 15),
             recentNodes = recent,
             aliases = aliases,
             phrases = if (phrases.isNotEmpty()) phrases else DEFAULT_PHRASES,
@@ -90,7 +90,7 @@ class ConfigStore(context: Context) {
             .putString("psk", cfg.psk.trim())
             .putString("custom_regex", cfg.customRegex.trim())
             .putInt("font_size_sp", cfg.fontSizeSp.coerceIn(2, 24))
-            .putInt("poll_sec", cfg.pollSec.coerceIn(2, 15))
+            .putInt("poll_sec", cfg.pollSec.coerceIn(0, 15))
             .putString("recent_nodes", mergedRecent.joinToString("\n"))
             .putString("session_aliases", aliasObj.toString())
             .putString("phrases_json", phraseArr.toString())
