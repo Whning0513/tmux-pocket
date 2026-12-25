@@ -381,7 +381,7 @@ class TmuxPocketAgent:
         e2e_psk: str,
         sessions: Optional[List[str]] = None,
         capture_lines: int = 400,
-        active_poll: float = 5.0,
+        active_poll: float = 2.5,
         idle_poll: float = 8.0,
         http_timeout: float = 10.0,
     ) -> None:
@@ -551,6 +551,10 @@ class TmuxPocketAgent:
         if self._is_session_allowed(new_active):
             self.active_session = new_active
 
+        need_refresh = bool(resp.get("need_screen", False)) or bool(resp.get("force_refresh", False))
+        if need_refresh:
+            self._last_hashes.pop(self.active_session, None)
+
         was_online = self.viewer_online
         self.viewer_online = bool(resp.get("viewer_online", False))
         if not self.viewer_online:
@@ -558,12 +562,12 @@ class TmuxPocketAgent:
         commands = resp.get("commands") or []
         executed = self._execute_commands(commands)
 
-        # If viewer just woke up, switched session, or sent a command, push a fresh capture soon
+        # If viewer just woke up, switched session, relay lost memory, or manual refresh requested
         if self.viewer_online and not was_online:
             self._need_preload_all = True
             return True, 0.05, executed
-        if self.viewer_online and session_changed:
-            return True, 0.1, executed
+        if self.viewer_online and (session_changed or need_refresh):
+            return True, 0.05, executed
         if executed > 0:
             # Force re-capture soon after command execution
             self._last_hashes.pop(self.active_session, None)
@@ -625,7 +629,7 @@ def main() -> int:
     raw_sessions = os.environ.get("SESSIONS", "*").strip()
     sessions = ["*"] if raw_sessions in ("", "*") else [s.strip() for s in raw_sessions.split(",") if s.strip()]
     capture_lines = int(os.environ.get("CAPTURE_LINES", "400"))
-    active_poll = float(os.environ.get("ACTIVE_POLL", "5.0"))
+    active_poll = float(os.environ.get("ACTIVE_POLL", "2.5"))
     idle_poll = float(os.environ.get("IDLE_POLL", "8.0"))
     http_timeout = float(os.environ.get("HTTP_TIMEOUT", "10"))
 

@@ -699,6 +699,7 @@
 
     <!-- 3. Quick-Action Pill Bar -->
     <div class="quickbar">
+      <button id="btnRefresh" class="pill" type="button">刷新</button>
       <button id="btnCopyReply" class="pill primary" type="button">复制最新回复</button>
       <button id="btnPhrases" class="pill" type="button">惯用语</button>
       <button id="btnWrapToggle" class="pill" type="button">横滑看表</button>
@@ -1535,7 +1536,7 @@
       return res.json();
     }
 
-    async function pollOnce(requestAll = false) {
+    async function pollOnce(requestAll = false, forceRefresh = false) {
       if (!config.psk || !cipher) {
         updateHeaderMeta(false, 0);
         return;
@@ -1545,6 +1546,7 @@
           active_session: activeSession,
           extend_viewer: true,
           include_all: requestAll || !hasPreloadedAll,
+          force_refresh: forceRefresh,
         });
         setBanner("");
         updateHeaderMeta(Boolean(data.agent_online), Number(data.agent_lag_ms || 0));
@@ -1748,6 +1750,12 @@
     }
 
     // Event bindings
+    document.getElementById("btnRefresh").addEventListener("click", async () => {
+      showToast("正在刷新画面...");
+      await pollOnce(false, true);
+      setTimeout(() => pollOnce(false, false), 1400);
+    });
+
     document.getElementById("btnWrapToggle").addEventListener("click", (e) => {
       wrapMode = !wrapMode;
       elTerminal.classList.toggle("nowrap", !wrapMode);

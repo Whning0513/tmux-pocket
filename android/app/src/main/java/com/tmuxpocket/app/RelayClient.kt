@@ -81,11 +81,17 @@ class RelayClient(
         }
     }
 
-    suspend fun poll(activeSession: String, extendViewer: Boolean, includeAll: Boolean = false): PollResult {
+    suspend fun poll(
+        activeSession: String,
+        extendViewer: Boolean,
+        includeAll: Boolean = false,
+        forceRefresh: Boolean = false,
+    ): PollResult {
         val req = JSONObject().apply {
             put("active_session", activeSession)
             put("extend_viewer", extendViewer)
             if (includeAll) put("include_all", true)
+            if (forceRefresh) put("force_refresh", true)
         }
         val res = postJson("/api/client/poll", req)
         val availArr = res.optJSONArray("available_sessions")

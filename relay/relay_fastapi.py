@@ -90,6 +90,7 @@ class RelayStore:
                 "active_session": "0",
                 "available_sessions": list(ALLOWED_SESSIONS),
                 "viewer_online_until": 0.0,
+                "force_refresh_until": 0.0,
                 "agent_last_seen": 0.0,
                 "telemetry_enc": "",
                 "acked_cmd_ids": [],
@@ -153,6 +154,11 @@ class RelayStore:
             commands: List[Dict[str, Any]] = list(node["cmd_queue"])
             node["cmd_queue"].clear()
             viewer_online = now < node["viewer_online_until"]
+            active_entry = node["sessions"].get(node["active_session"])
+            need_screen = viewer_online and (not active_entry or not active_entry.get("screen_enc"))
+            force_refresh = now < node.get("force_refresh_until", 0.0)
+            if force_refresh and isinstance(screen_enc, str) and len(screen_enc) > 0 and sess == node["active_session"]:
+                node["force_refresh_until"] = 0.0
             return 200, {
                 "ok": True,
                 "server_time": now,
@@ -160,7 +166,9 @@ class RelayStore:
                 "viewer_online_until": node["viewer_online_until"],
                 "active_session": node["active_session"],
                 "available_sessions": node["available_sessions"],
-                "poll_interval": 5.0 if viewer_online else 8.0,
+                "need_screen": need_screen,
+                "force_refresh": force_refresh,
+                "poll_interval": 2.5 if viewer_online else 8.0,
                 "commands": commands,
             }
 
@@ -173,6 +181,8 @@ class RelayStore:
                 node["active_session"] = req_session
             if body.get("extend_viewer", True) is not False:
                 node["viewer_online_until"] = now + VIEWER_TTL_SECONDS
+            if body.get("force_refresh"):
+                node["force_refresh_until"] = now + 8.0
 
             sess = node["sessions"].get(
                 node["active_session"], {"screen_enc": "", "updated_at": 0.0, "seq": 0}

@@ -227,7 +227,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
         Toast.makeText(context, formatPreviewToast("已复制成功", text), Toast.LENGTH_SHORT).show()
     }
 
-    suspend fun pollOnce(requestAll: Boolean) {
+    suspend fun pollOnce(requestAll: Boolean, forceRefresh: Boolean = false) {
         val c = client ?: return
         val e2e = cipher ?: return
         try {
@@ -235,6 +235,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 activeSession = activeSession,
                 extendViewer = true,
                 includeAll = requestAll || !hasPreloadedAll,
+                forceRefresh = forceRefresh,
             )
             errorBanner = null
             agentOnline = res.agentOnline
@@ -810,6 +811,14 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            QuickPill(label = "刷新") {
+                Toast.makeText(context, "正在刷新画面...", Toast.LENGTH_SHORT).show()
+                scope.launch {
+                    pollOnce(requestAll = false, forceRefresh = true)
+                    delay(1400L)
+                    pollOnce(requestAll = false, forceRefresh = false)
+                }
+            }
             QuickPill(
                 label = "复制最新回复",
                 textColor = AccentBlue,
