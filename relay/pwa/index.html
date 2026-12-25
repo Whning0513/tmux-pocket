@@ -63,9 +63,10 @@
       display: flex;
       align-items: center;
       gap: 6px;
+      height: 44px;
       min-width: 0;
       max-width: 28%;
-      padding: 6px 8px;
+      padding: 0 8px;
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 0;
@@ -80,7 +81,7 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      height: 42px;
+      height: 44px;
       padding: 0 7px;
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -145,8 +146,8 @@
 
     .tab-btn {
       position: relative;
-      min-height: 42px;
-      padding: 3px 4px;
+      height: 44px;
+      padding: 0 4px;
       border-radius: 0;
       border: 1px solid var(--border);
       background: var(--surface-2);
@@ -192,7 +193,7 @@
     .tab-btn.active .tab-sub { color: #a5d6ff; }
 
     .page-btn {
-      height: 42px;
+      height: 44px;
       padding: 0 8px;
       border-radius: 0;
       border: 1px solid var(--border);
@@ -414,7 +415,7 @@
     .phrases-drawer.open { display: block; }
     .phrase-row {
       display: flex;
-      align-items: center;
+      align-items: stretch;
       gap: 6px;
       margin-bottom: 6px;
     }
@@ -507,15 +508,16 @@
 
     .input-box {
       flex: 1;
-      min-height: 40px;
+      height: 42px;
+      min-height: 42px;
       max-height: 120px;
-      padding: 9px 12px;
+      padding: 10px 12px;
       border-radius: 0;
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
       font-size: 14px;
-      line-height: 1.35;
+      line-height: 20px;
       font-family: inherit;
       resize: none;
       outline: none;
@@ -523,10 +525,10 @@
     .input-box:focus { border-color: var(--accent); }
 
     .send-btn {
-      height: 40px;
-      padding: 0 16px;
+      height: 42px;
+      padding: 0 18px;
       border-radius: 0;
-      border: none;
+      border: 1px solid var(--accent);
       background: var(--accent);
       color: #0d1117;
       font-size: 14px;
@@ -1918,8 +1920,8 @@
     });
 
     function autoResizeInput() {
-      elCmdInput.style.height = "auto";
-      elCmdInput.style.height = Math.min(120, elCmdInput.scrollHeight) + "px";
+      elCmdInput.style.height = "42px";
+      elCmdInput.style.height = Math.max(42, Math.min(120, elCmdInput.scrollHeight)) + "px";
     }
     elCmdInput.addEventListener("input", autoResizeInput);
 

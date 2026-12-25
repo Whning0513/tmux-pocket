@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,7 +39,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -438,6 +442,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             Surface(
                 modifier = Modifier
                     .weight(0.26f)
+                    .height(44.dp)
                     .clickable {
                         if (config.psk.isBlank() || config.relayUrl.isBlank()) showSettings = true
                         else showNodeSwitcher = true
@@ -447,7 +452,9 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 border = BorderStroke(1.dp, BorderColor)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 7.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
@@ -485,7 +492,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             // Top-left GPUINFO button
             Surface(
                 modifier = Modifier
-                    .height(42.dp)
+                    .height(44.dp)
                     .clickable { showGpuDialog = true },
                 shape = RectangleShape,
                 color = Surface2Color,
@@ -537,7 +544,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp)
+                            .height(44.dp)
                             .combinedClickable(
                                 onClick = { switchSession(sess) },
                                 onLongClick = { editingAliasSession = sess }
@@ -598,7 +605,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 val nEnd = minOf(availableSessions.lastIndex, nStart + 3)
                 Surface(
                     modifier = Modifier
-                        .height(42.dp)
+                        .height(44.dp)
                         .clickable { tabPage = nextPage },
                     shape = RectangleShape,
                     color = Surface2Color,
@@ -775,13 +782,16 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             ) {
                 config.phrases.forEach { phrase ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
                                 .clickable {
                                     showPhrases = false
                                     sendCommand("text", phrase)
@@ -799,20 +809,22 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                             )
                         }
                         Surface(
-                            modifier = Modifier.clickable {
-                                inputText = phrase
-                                showPhrases = false
-                            },
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .clickable {
+                                    inputText = phrase
+                                    showPhrases = false
+                                },
                             shape = RectangleShape,
                             color = SurfaceColor,
                             border = BorderStroke(1.dp, BorderColor)
                         ) {
-                            Text(
-                                text = "填入",
-                                color = AccentBlue,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(text = "填入", color = AccentBlue, fontSize = 11.sp)
+                            }
                         }
                     }
                 }
@@ -883,46 +895,64 @@ private fun TmuxPocketScreen(store: ConfigStore) {
 
         HorizontalDivider(color = BorderColor)
 
-        // 4. Bottom Input Area
+        // 4. Bottom Input Area (strictly equal 44.dp height between input box and send button)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(SurfaceColor)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 7.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("输入指令或语音转文字...", color = TextMuted, fontSize = 14.sp) },
-                maxLines = 4,
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp, max = 120.dp),
                 shape = RectangleShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = BgColor,
-                    unfocusedContainerColor = BgColor,
-                    focusedBorderColor = AccentBlue,
-                    unfocusedBorderColor = BorderColor,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                )
-            )
-            Button(
-                onClick = {
-                    val trimmed = inputText.trimEnd('\n', '\r')
-                    if (trimmed.isBlank()) {
-                        sendCommand("key", "Enter")
-                    } else {
-                        inputText = ""
-                        sendCommand("text", trimmed)
-                    }
-                },
-                shape = RectangleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgColor),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                color = BgColor,
+                border = BorderStroke(1.dp, BorderColor)
             ) {
-                Text("发送", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (inputText.isEmpty()) {
+                        Text("输入指令或语音转文字...", color = TextMuted, fontSize = 14.sp)
+                    }
+                    BasicTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp, lineHeight = 20.sp),
+                        cursorBrush = SolidColor(AccentBlue),
+                        maxLines = 4,
+                    )
+                }
+            }
+            Surface(
+                modifier = Modifier
+                    .height(44.dp)
+                    .clickable {
+                        val trimmed = inputText.trimEnd('\n', '\r')
+                        if (trimmed.isBlank()) {
+                            sendCommand("key", "Enter")
+                        } else {
+                            inputText = ""
+                            sendCommand("text", trimmed)
+                        }
+                    },
+                shape = RectangleShape,
+                color = AccentBlue,
+                border = BorderStroke(1.dp, AccentBlue)
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("发送", color = BgColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
             }
         }
     }
