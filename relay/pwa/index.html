@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0d1117" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>tmux-pocket v1.4</title>
+  <title>tmux-pocket v1.5</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <style>
@@ -64,21 +64,42 @@
       align-items: center;
       gap: 6px;
       min-width: 0;
-      max-width: 34%;
+      max-width: 28%;
       padding: 6px 8px;
       background: var(--surface-2);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 0;
       color: var(--text);
       font-size: 12px;
       cursor: pointer;
       flex-shrink: 0;
     }
 
+    .gpu-top-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 42px;
+      padding: 0 7px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 0;
+      color: var(--accent);
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.15;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .gpu-top-btn:active { border-color: var(--accent); }
+    .gpu-top-val { color: var(--text); font-size: 10px; font-weight: 600; }
+
     .status-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
+      width: 7px;
+      height: 7px;
+      border-radius: 0;
       background: var(--text-muted);
       flex-shrink: 0;
     }
@@ -126,7 +147,7 @@
       position: relative;
       min-height: 42px;
       padding: 3px 4px;
-      border-radius: 10px;
+      border-radius: 0;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text-muted);
@@ -141,11 +162,11 @@
     }
     .tab-badge {
       position: absolute;
-      top: 4px;
-      right: 4px;
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
+      top: 3px;
+      right: 3px;
+      width: 6px;
+      height: 6px;
+      border-radius: 0;
     }
     .tab-badge.updated { background: var(--accent); }
     .tab-badge.done { background: var(--green); }
@@ -173,7 +194,7 @@
     .page-btn {
       height: 42px;
       padding: 0 8px;
-      border-radius: 10px;
+      border-radius: 0;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
@@ -268,7 +289,7 @@
     }
     .gpu-card {
       padding: 9px 11px;
-      border-radius: 10px;
+      border-radius: 0;
       border: 1px solid var(--border);
       background: var(--bg);
       margin-bottom: 8px;
@@ -282,7 +303,7 @@
     }
     .gpu-bar-bg {
       height: 7px;
-      border-radius: 999px;
+      border-radius: 0;
       background: var(--surface-2);
       overflow: hidden;
       margin-bottom: 4px;
@@ -290,7 +311,7 @@
     .gpu-bar-fill {
       height: 100%;
       background: var(--accent);
-      border-radius: 999px;
+      border-radius: 0;
     }
     .gpu-bar-fill.high { background: var(--yellow); }
     .gpu-bar-fill.full { background: var(--red); }
@@ -302,7 +323,7 @@
       width: 100%;
       padding: 10px 12px;
       margin-bottom: 7px;
-      border-radius: 10px;
+      border-radius: 0;
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
@@ -316,7 +337,7 @@
       margin: 6px 4px 8px 32px;
       overflow-x: auto;
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 0;
       background: #11161e;
     }
     .term-table {
@@ -350,7 +371,7 @@
       align-items: center;
       gap: 5px;
       padding: 8px 13px;
-      border-radius: 999px;
+      border-radius: 0;
       border: 1px solid var(--accent);
       background: rgba(22, 27, 34, 0.94);
       color: var(--accent);
@@ -383,7 +404,7 @@
       flex: 1;
       text-align: left;
       padding: 7px 10px;
-      border-radius: 8px;
+      border-radius: 0;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
@@ -394,7 +415,7 @@
     .phrase-send:active { border-color: var(--accent); }
     .phrase-fill {
       padding: 7px 9px;
-      border-radius: 8px;
+      border-radius: 0;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--accent);
@@ -421,7 +442,7 @@
       flex-shrink: 0;
       height: 33px;
       padding: 0 11px;
-      border-radius: 999px;
+      border-radius: 0;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
@@ -471,7 +492,7 @@
       min-height: 40px;
       max-height: 120px;
       padding: 9px 12px;
-      border-radius: 12px;
+      border-radius: 0;
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
@@ -486,7 +507,7 @@
     .send-btn {
       height: 40px;
       padding: 0 16px;
-      border-radius: 12px;
+      border-radius: 0;
       border: none;
       background: var(--accent);
       color: #0d1117;
@@ -506,7 +527,7 @@
       color: var(--text);
       border: 1px solid var(--border);
       padding: 9px 16px;
-      border-radius: 999px;
+      border-radius: 0;
       font-size: 13px;
       font-weight: 500;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
@@ -537,8 +558,8 @@
       max-height: 90dvh;
       overflow-y: auto;
       background: var(--surface);
-      border-top: 1px solid var(--border);
-      border-radius: 18px 18px 0 0;
+      border: 1px solid var(--border);
+      border-radius: 0;
       padding: 16px 16px calc(18px + env(safe-area-inset-bottom)) 16px;
     }
     .modal-header {
@@ -552,7 +573,7 @@
       background: var(--surface-2);
       border: 1px solid var(--border);
       color: var(--text);
-      border-radius: 8px;
+      border-radius: 0;
       padding: 5px 10px;
       cursor: pointer;
     }
@@ -567,7 +588,7 @@
     .field input, .field textarea, .field select {
       width: 100%;
       padding: 9px 11px;
-      border-radius: 10px;
+      border-radius: 0;
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
@@ -600,7 +621,7 @@
     .node-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
     .chip {
       padding: 4px 10px;
-      border-radius: 999px;
+      border-radius: 0;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
@@ -613,7 +634,7 @@
       width: 100%;
       height: 44px;
       margin-top: 8px;
-      border-radius: 12px;
+      border-radius: 0;
       border: none;
       background: var(--accent);
       color: #0d1117;
@@ -634,14 +655,14 @@
         box-shadow: 0 0 40px rgba(0, 0, 0, 0.45);
       }
       .topbar { padding: 9px 16px; }
-      .node-btn { max-width: 260px; }
-      .node-name { max-width: 180px; }
+      .node-btn { max-width: 240px; }
+      .node-name { max-width: 160px; }
       .tabs { max-width: 520px; }
       .terminal { padding: 12px 16px 34px 10px; }
       .quickbar { padding: 8px 16px; }
       .inputbar { padding: 10px 16px 12px 16px; }
       .modal-backdrop { align-items: center; }
-      .modal { border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; }
+      .modal { border: 1px solid var(--border); border-radius: 0; padding: 18px 20px; }
     }
   </style>
 </head>
@@ -655,6 +676,10 @@
           <span id="nodeLabel" class="node-name">未配置</span>
           <span id="lagLabel" class="node-lag">点击设置</span>
         </span>
+      </button>
+      <button id="btnGpu" class="gpu-top-btn" type="button" title="查看 GPU 使用率">
+        <span>GPUINFO</span>
+        <span id="gpuTopVal" class="gpu-top-val">--</span>
       </button>
       <div class="tabs-area">
         <div class="tabs" id="sessionTabs"></div>
@@ -676,7 +701,6 @@
     <div class="quickbar">
       <button id="btnCopyReply" class="pill primary" type="button">复制最新回复</button>
       <button id="btnPhrases" class="pill" type="button">惯用语</button>
-      <button id="btnGpu" class="pill" type="button">GPU</button>
       <button id="btnWrapToggle" class="pill" type="button">横滑看表</button>
       <button class="pill confirm" data-key="y_enter" type="button">y + 回车</button>
       <button class="pill danger" data-key="C-c" type="button">Ctrl+C</button>
@@ -722,7 +746,7 @@
   <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal">
       <div class="modal-header">
-        <h2 class="modal-title">连接、小标题与惯用语设置 (v1.4)</h2>
+        <h2 class="modal-title">连接、小标题与惯用语设置 (v1.5)</h2>
         <button id="closeSettings" class="modal-close" type="button">关闭</button>
       </div>
       <div class="field">
@@ -1547,7 +1571,19 @@
         if (data.telemetry_enc) {
           try {
             const tel = JSON.parse(await cipher.decryptText(data.telemetry_enc));
-            if (Array.isArray(tel.gpus)) latestGpus = tel.gpus;
+            if (Array.isArray(tel.gpus)) {
+              latestGpus = tel.gpus;
+              const elGpuVal = document.getElementById("gpuTopVal");
+              if (elGpuVal) {
+                if (latestGpus.length === 0) {
+                  elGpuVal.textContent = "N/A";
+                } else {
+                  const busy = latestGpus.filter((g) => g.util >= 20 || (g.mem_total > 0 && g.mem_used / g.mem_total >= 0.2)).length;
+                  const maxUtil = Math.max(...latestGpus.map((g) => Number(g.util) || 0));
+                  elGpuVal.textContent = `${busy}/${latestGpus.length} · ${maxUtil}%`;
+                }
+              }
+            }
             if (tel.sessions && typeof tel.sessions === "object") {
               let badgeChanged = false;
               for (const [s, info] of Object.entries(tel.sessions)) {

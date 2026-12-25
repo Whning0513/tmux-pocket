@@ -36,7 +36,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -416,19 +416,19 @@ private fun TmuxPocketScreen(store: ConfigStore) {
         ) {
             Surface(
                 modifier = Modifier
-                    .weight(0.32f)
+                    .weight(0.26f)
                     .clickable {
                         if (config.psk.isBlank() || config.relayUrl.isBlank()) showSettings = true
                         else showNodeSwitcher = true
                     },
-                shape = RoundedCornerShape(10.dp),
+                shape = RectangleShape,
                 color = Surface2Color,
                 border = BorderStroke(1.dp, BorderColor)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     val dotColor = when {
                         config.psk.isBlank() || config.relayUrl.isBlank() -> TextMuted
@@ -438,27 +438,66 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                     }
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
+                            .size(7.dp)
                             .background(dotColor)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = config.nodeId.ifBlank { "未配置" },
                             color = TextPrimary,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         val lagText = when {
-                            config.psk.isBlank() || config.relayUrl.isBlank() -> "点击设置"
+                            config.psk.isBlank() || config.relayUrl.isBlank() -> "设置"
                             !agentOnline -> "离线"
                             agentLagMs < 1000L -> "${agentLagMs.coerceAtLeast(1)}ms"
                             else -> String.format("%.1fs", agentLagMs / 1000.0)
                         }
-                        Text(text = lagText, color = TextMuted, fontSize = 10.sp, maxLines = 1)
+                        Text(text = lagText, color = TextMuted, fontSize = 9.5.sp, maxLines = 1)
                     }
+                }
+            }
+
+            // Top-left GPUINFO button
+            Surface(
+                modifier = Modifier
+                    .height(42.dp)
+                    .clickable { showGpuDialog = true },
+                shape = RectangleShape,
+                color = Surface2Color,
+                border = BorderStroke(1.dp, BorderColor)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "GPUINFO",
+                        color = AccentBlue,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 11.sp
+                    )
+                    val gpuSummary = if (latestGpus.isEmpty()) {
+                        "--"
+                    } else {
+                        val busy = latestGpus.count { it.util >= 20 || (it.memTotal > 0 && it.memUsed * 5 >= it.memTotal) }
+                        val maxU = latestGpus.maxOf { it.util }
+                        "$busy/${latestGpus.size}·${maxU}%"
+                    }
+                    Text(
+                        text = gpuSummary,
+                        color = TextPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 11.sp
+                    )
                 }
             }
 
@@ -467,8 +506,8 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             val pageSlice = availableSessions.drop(safePage * 4).take(4)
 
             Row(
-                modifier = Modifier.weight(0.55f),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier.weight(0.52f),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 pageSlice.forEach { sess ->
                     val active = sess == activeSession
@@ -482,7 +521,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 onClick = { switchSession(sess) },
                                 onLongClick = { editingAliasSession = sess }
                             ),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RectangleShape,
                         color = if (active) AccentBlue.copy(alpha = 0.16f) else Surface2Color,
                         border = BorderStroke(1.dp, if (active) AccentBlue else BorderColor)
                     ) {
@@ -522,9 +561,8 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .padding(4.dp)
+                                        .padding(3.dp)
                                         .size(6.dp)
-                                        .clip(CircleShape)
                                         .background(bColor)
                                 )
                             }
@@ -541,7 +579,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                     modifier = Modifier
                         .height(42.dp)
                         .clickable { tabPage = nextPage },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RectangleShape,
                     color = Surface2Color,
                     border = BorderStroke(1.dp, BorderColor)
                 ) {
@@ -686,7 +724,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 if (blocks.isNotEmpty()) listState.animateScrollToItem(blocks.lastIndex)
                             }
                         },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RectangleShape,
                     color = SurfaceColor.copy(alpha = 0.95f),
                     border = BorderStroke(1.dp, AccentBlue),
                     shadowElevation = 6.dp
@@ -727,7 +765,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                     showPhrases = false
                                     sendCommand("text", phrase)
                                 },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RectangleShape,
                             color = Surface2Color,
                             border = BorderStroke(1.dp, BorderColor)
                         ) {
@@ -744,7 +782,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 inputText = phrase
                                 showPhrases = false
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RectangleShape,
                             color = SurfaceColor,
                             border = BorderStroke(1.dp, BorderColor)
                         ) {
@@ -792,8 +830,6 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 borderColor = if (showPhrases) StaleYellow else BorderColor,
             ) { showPhrases = !showPhrases }
 
-            QuickPill(label = "GPU") { showGpuDialog = true }
-
             QuickPill(label = if (wrapMode) "横滑看表" else "自动折行") { wrapMode = !wrapMode }
 
             QuickPill(
@@ -833,7 +869,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("输入指令或语音转文字...", color = TextMuted, fontSize = 14.sp) },
                 maxLines = 4,
-                shape = RoundedCornerShape(12.dp),
+                shape = RectangleShape,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = BgColor,
                     unfocusedContainerColor = BgColor,
@@ -853,7 +889,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                         sendCommand("text", trimmed)
                     }
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RectangleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgColor),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
             ) {
@@ -866,6 +902,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     editingAliasSession?.let { sess ->
         var aliasText by remember(sess) { mutableStateOf(config.aliases[sess].orEmpty()) }
         AlertDialog(
+        shape = RectangleShape,
             onDismissRequest = { editingAliasSession = null },
             containerColor = SurfaceColor,
             title = { Text("设置 Session $sess 恒常小标题", color = TextPrimary, fontWeight = FontWeight.Bold) },
@@ -901,6 +938,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
 
     if (showGpuDialog) {
         AlertDialog(
+        shape = RectangleShape,
             onDismissRequest = { showGpuDialog = false },
             containerColor = SurfaceColor,
             title = { Text("GPU 实时监控", color = TextPrimary, fontWeight = FontWeight.Bold) },
@@ -920,7 +958,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 else -> AccentBlue
                             }
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RectangleShape,
                                 color = BgColor,
                                 border = BorderStroke(1.dp, BorderColor),
                                 modifier = Modifier.fillMaxWidth()
@@ -934,7 +972,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(7.dp)
-                                            .clip(RoundedCornerShape(999.dp))
+                                            .clip(RectangleShape)
                                             .background(Surface2Color)
                                     ) {
                                         Box(
@@ -973,6 +1011,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             map.values.toList()
         }
         AlertDialog(
+        shape = RectangleShape,
             onDismissRequest = { showNodeSwitcher = false },
             containerColor = SurfaceColor,
             title = { Text("切换节点", color = TextPrimary, fontWeight = FontWeight.Bold) },
@@ -996,7 +1035,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                         Toast.makeText(context, "已切换节点：${n.nodeId}", Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RectangleShape,
                             color = BgColor,
                             border = BorderStroke(1.dp, if (isCur) AccentBlue else BorderColor)
                         ) {
@@ -1009,7 +1048,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                     Box(
                                         modifier = Modifier
                                             .size(8.dp)
-                                            .clip(CircleShape)
+                                            .clip(RectangleShape)
                                             .background(if (n.agentOnline) OnlineGreen else OfflineRed)
                                     )
                                     Text(n.nodeId, color = if (isCur) AccentBlue else TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
@@ -1068,6 +1107,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
 
     pendingUpdate?.let { rel ->
         AlertDialog(
+        shape = RectangleShape,
             onDismissRequest = { if (!isUpdating) pendingUpdate = null },
             containerColor = SurfaceColor,
             title = { Text("发现新版本 ${rel.version}", color = TextPrimary, fontWeight = FontWeight.Bold) },
@@ -1132,7 +1172,7 @@ private fun StructuredTableBlock(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 30.dp, top = 5.dp, bottom = 7.dp),
-        shape = RoundedCornerShape(8.dp),
+        shape = RectangleShape,
         color = TableBgColor,
         border = BorderStroke(1.dp, BorderColor)
     ) {
@@ -1193,7 +1233,7 @@ private fun QuickPill(
         modifier = Modifier
             .height(33.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(999.dp),
+        shape = RectangleShape,
         color = bgColor,
         border = BorderStroke(1.dp, borderColor)
     ) {
@@ -1260,6 +1300,7 @@ private fun SettingsDialog(
     }
 
     AlertDialog(
+        shape = RectangleShape,
         onDismissRequest = onDismiss,
         containerColor = SurfaceColor,
         title = { Text("设置 (v${BuildConfig.VERSION_NAME})", color = TextPrimary, fontWeight = FontWeight.Bold) },
