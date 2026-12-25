@@ -91,6 +91,8 @@ export class PocketRelayDO {
         available_sessions: ["0", "1", "2", "3", "4", "5", "6", "7"],
         viewer_online_until: 0,
         agent_last_seen: 0,
+        telemetry_enc: "",
+        acked_cmd_ids: [],
         sessions: {},
         cmd_queue: [],
       };
@@ -143,6 +145,21 @@ export class PocketRelayDO {
         entry.seq += 1;
       }
 
+      if (typeof body.telemetry_enc === "string" && body.telemetry_enc.length > 0) {
+        node.telemetry_enc = body.telemetry_enc;
+      }
+      if (Array.isArray(body.ack_cmd_ids) && body.ack_cmd_ids.length > 0) {
+        for (const cid of body.ack_cmd_ids) {
+          const s = String(cid || "");
+          if (s && !node.acked_cmd_ids.includes(s)) {
+            node.acked_cmd_ids.push(s);
+          }
+        }
+        if (node.acked_cmd_ids.length > 32) {
+          node.acked_cmd_ids = node.acked_cmd_ids.slice(-32);
+        }
+      }
+
       const commands = node.cmd_queue.splice(0, node.cmd_queue.length);
       const viewerOnline = now < node.viewer_online_until;
       return jsonResponse({
@@ -167,6 +184,18 @@ export class PocketRelayDO {
       }
       const sess = node.sessions[node.active_session] || { screen_enc: "", updated_at: 0, seq: 0 };
       const lagMs = node.agent_last_seen > 0 ? Math.max(0, (now - node.agent_last_seen) * 1000) : 0;
+      const knownNodes = [];
+      for (const n of this.nodes.values()) {
+        if (n.agent_last_seen > 0 || n.node_id === node.node_id) {
+          const nLag = n.agent_last_seen > 0 ? Math.max(0, (now - n.agent_last_seen) * 1000) : 0;
+          knownNodes.push({
+            node_id: n.node_id,
+            agent_online: n.agent_last_seen > 0 && now - n.agent_last_seen < AGENT_ONLINE_THRESHOLD_SECONDS,
+            agent_lag_ms: Math.round(nLag),
+          });
+        }
+      }
+
       const resp = {
         ok: true,
         server_time: now,
@@ -180,6 +209,9 @@ export class PocketRelayDO {
         screen_enc: sess.screen_enc,
         screen_updated_at: sess.updated_at,
         screen_seq: sess.seq,
+        telemetry_enc: node.telemetry_enc || "",
+        acked_cmd_ids: node.acked_cmd_ids || [],
+        known_nodes: knownNodes,
         pending_cmds: node.cmd_queue.length,
       };
       if (body.include_all) {

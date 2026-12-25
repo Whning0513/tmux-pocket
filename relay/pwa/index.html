@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0d1117" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>tmux-pocket v1.3</title>
+  <title>tmux-pocket v1.4</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <style>
@@ -123,6 +123,7 @@
     }
 
     .tab-btn {
+      position: relative;
       min-height: 42px;
       padding: 3px 4px;
       border-radius: 10px;
@@ -138,6 +139,17 @@
       overflow: hidden;
       transition: all 0.12s;
     }
+    .tab-badge {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+    .tab-badge.updated { background: var(--accent); }
+    .tab-badge.done { background: var(--green); }
+    .tab-badge.error { background: var(--red); box-shadow: 0 0 5px var(--red); }
     .tab-btn.active {
       background: var(--accent-bg);
       border-color: var(--accent);
@@ -242,6 +254,62 @@
       word-break: normal;
       overflow-wrap: normal;
     }
+
+    .t-hr-row {
+      display: flex;
+      align-items: center;
+      margin: 4px 0;
+    }
+    .t-hr {
+      flex: 1;
+      border: none;
+      border-top: 1px solid #30363d;
+      margin: 0 6px 0 0;
+    }
+    .gpu-card {
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      margin-bottom: 8px;
+    }
+    .gpu-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 5px;
+    }
+    .gpu-bar-bg {
+      height: 7px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+      margin-bottom: 4px;
+    }
+    .gpu-bar-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 999px;
+    }
+    .gpu-bar-fill.high { background: var(--yellow); }
+    .gpu-bar-fill.full { background: var(--red); }
+    .gpu-sub { font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; }
+    .node-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 7px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+    .node-row.active { border-color: var(--accent); color: var(--accent); }
 
     /* Structured Table Block */
     .term-table-wrap {
@@ -608,6 +676,7 @@
     <div class="quickbar">
       <button id="btnCopyReply" class="pill primary" type="button">复制最新回复</button>
       <button id="btnPhrases" class="pill" type="button">惯用语</button>
+      <button id="btnGpu" class="pill" type="button">GPU</button>
       <button id="btnWrapToggle" class="pill" type="button">横滑看表</button>
       <button class="pill confirm" data-key="y_enter" type="button">y + 回车</button>
       <button class="pill danger" data-key="C-c" type="button">Ctrl+C</button>
@@ -626,11 +695,34 @@
 
   <div id="toast" class="toast"></div>
 
+  <!-- GPU Modal -->
+  <div id="gpuModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title">GPU 实时监控</h2>
+        <button id="closeGpu" class="modal-close" type="button">关闭</button>
+      </div>
+      <div id="gpuList">暂无 GPU 数据（等待节点上报）</div>
+    </div>
+  </div>
+
+  <!-- Node Switcher Modal -->
+  <div id="nodeModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title">切换节点</h2>
+        <button id="closeNodeModal" class="modal-close" type="button">关闭</button>
+      </div>
+      <div id="nodeSwitchList"></div>
+      <button id="openFullSettings" class="save-btn" type="button">打开完整连接与设置</button>
+    </div>
+  </div>
+
   <!-- Settings Modal -->
   <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal">
       <div class="modal-header">
-        <h2 class="modal-title">连接、小标题与惯用语设置 (v1.3)</h2>
+        <h2 class="modal-title">连接、小标题与惯用语设置 (v1.4)</h2>
         <button id="closeSettings" class="modal-close" type="button">关闭</button>
       </div>
       <div class="field">
@@ -675,8 +767,8 @@
         <input id="cfgRegex" type="text" placeholder="留空使用默认规则" />
       </div>
       <div class="field">
-        <label for="cfgFontSize">终端字号: <span id="fontSizeVal">12</span>px</label>
-        <input id="cfgFontSize" type="range" min="11" max="18" step="1" value="12" />
+        <label for="cfgFontSize">终端字号: <span id="fontSizeVal">12</span>pt (2~24)</label>
+        <input id="cfgFontSize" type="range" min="2" max="24" step="1" value="12" />
       </div>
       <button id="saveSettings" class="save-btn" type="button">保存并连接</button>
     </div>
@@ -1035,6 +1127,14 @@
       return s.split(/[│|]/).map((c) => c.trim());
     }
 
+    const HR_LINE_RE = /^[\s]*[─━═\-–—_=~]{8,}[\s]*$/;
+
+    function formatPreviewToast(prefix, text) {
+      const flat = (text || "").replace(/\s+/g, " ").trim();
+      const head = flat.length > 5 ? flat.slice(0, 5) + "……" : flat;
+      return `${prefix}：${head}（共 ${(text || "").length} chars）`;
+    }
+
     function renderTerminalBlocks(rawText) {
       const lines = rawText.replace(/\r\n/g, "\n").split("\n");
       const plainLines = lines.map((l) => stripAnsi(l));
@@ -1042,6 +1142,11 @@
       let i = 0;
 
       while (i < lines.length) {
+        if (HR_LINE_RE.test(plainLines[i])) {
+          html += `<div class="t-hr-row"><span class="t-gutter" data-line="${i}" title="点击从第 ${i + 1} 行复制到末尾">${i + 1}</span><hr class="t-hr" /></div>`;
+          i++;
+          continue;
+        }
         // Detect contiguous table block (>=2 data rows or data + border)
         if (isTableDataLine(plainLines[i]) || isTableBorderLine(plainLines[i])) {
           let j = i;
@@ -1144,6 +1249,11 @@
     let tabPage = 0; // 0 -> 0..3, 1 -> 4..7, ...
     let activeSession = "0";
     let screenCache = new Map(); // session -> { text, seq, scrollTop }
+    let sessionBadges = {};      // session -> "updated" | "done" | "error"
+    let seenTailHashes = {};     // session -> hash
+    let latestGpus = [];
+    let knownNodes = [];
+    let pendingCmdIds = new Set();
     let hasPreloadedAll = false;
     let autoStick = true;
     let wrapMode = true;
@@ -1161,7 +1271,18 @@
     const elCmdInput = document.getElementById("cmdInput");
     const elToast = document.getElementById("toast");
     const elModal = document.getElementById("settingsModal");
+    const elGpuModal = document.getElementById("gpuModal");
+    const elNodeModal = document.getElementById("nodeModal");
     const elDrawer = document.getElementById("phrasesDrawer");
+
+    // Detect manual copy (Ctrl+C / mobile copy menu) and show unified preview toast
+    document.addEventListener("copy", () => {
+      const sel = window.getSelection();
+      const text = sel ? sel.toString() : "";
+      if (text) {
+        showToast(formatPreviewToast("已复制成功", text));
+      }
+    });
 
     function showToast(msg) {
       elToast.textContent = msg;
@@ -1237,7 +1358,7 @@
         return;
       }
       const ok = await copyToClipboard(sliced);
-      showToast(ok ? `已从第 ${lineIdx + 1} 行复制到末尾（共 ${sliced.length} 字）` : "剪贴板写入失败");
+      showToast(ok ? formatPreviewToast("已复制成功", sliced) : "剪贴板写入失败");
     });
 
     elFabBottom.addEventListener("click", scrollToBottom);
@@ -1288,7 +1409,9 @@
         btn.type = "button";
         btn.className = "tab-btn" + (sess === activeSession ? " active" : "");
         const alias = config.aliases[sess] || "";
-        btn.innerHTML = `<span class="tab-num">${escapeHtml(sess)}</span><span class="tab-sub">${escapeHtml(alias)}</span>`;
+        const badge = sess !== activeSession ? (sessionBadges[sess] || "") : "";
+        const badgeHtml = badge ? `<span class="tab-badge ${badge}"></span>` : "";
+        btn.innerHTML = `${badgeHtml}<span class="tab-num">${escapeHtml(sess)}</span><span class="tab-sub">${escapeHtml(alias)}</span>`;
 
         let pressTimer = null;
         let longPressed = false;
@@ -1402,6 +1525,56 @@
         setBanner("");
         updateHeaderMeta(Boolean(data.agent_online), Number(data.agent_lag_ms || 0));
 
+        if (Array.isArray(data.known_nodes)) {
+          knownNodes = data.known_nodes;
+        }
+
+        // Command execution receipts
+        if (Array.isArray(data.acked_cmd_ids) && pendingCmdIds.size > 0) {
+          let ackedAny = false;
+          for (const cid of data.acked_cmd_ids) {
+            if (pendingCmdIds.has(cid)) {
+              pendingCmdIds.delete(cid);
+              ackedAny = true;
+            }
+          }
+          if (ackedAny) {
+            showToast("✓ 终端已确认执行");
+          }
+        }
+
+        // Decrypt GPU + non-active tab badge telemetry
+        if (data.telemetry_enc) {
+          try {
+            const tel = JSON.parse(await cipher.decryptText(data.telemetry_enc));
+            if (Array.isArray(tel.gpus)) latestGpus = tel.gpus;
+            if (tel.sessions && typeof tel.sessions === "object") {
+              let badgeChanged = false;
+              for (const [s, info] of Object.entries(tel.sessions)) {
+                const h = info && info.hash ? String(info.hash) : "";
+                const st = info && info.status ? String(info.status) : "normal";
+                if (s === activeSession) {
+                  seenTailHashes[s] = h;
+                  if (sessionBadges[s]) { delete sessionBadges[s]; badgeChanged = true; }
+                  continue;
+                }
+                const prevH = seenTailHashes[s];
+                if (prevH === undefined) {
+                  seenTailHashes[s] = h;
+                } else if (prevH !== h) {
+                  seenTailHashes[s] = h;
+                  const nextBadge = st === "error" ? "error" : (st === "done" ? "done" : "updated");
+                  if (sessionBadges[s] !== nextBadge) {
+                    sessionBadges[s] = nextBadge;
+                    badgeChanged = true;
+                  }
+                }
+              }
+              if (badgeChanged) renderSessionTabs();
+            }
+          } catch (_) {}
+        }
+
         if (Array.isArray(data.available_sessions) && data.available_sessions.length > 0) {
           const nextList = data.available_sessions.map(String);
           if (nextList.join("\u0000") !== availableSessions.join("\u0000")) {
@@ -1472,6 +1645,7 @@
       if (prevEntry) prevEntry.scrollTop = elTerminal.scrollTop;
 
       activeSession = session;
+      delete sessionBadges[session];
       const idx = availableSessions.indexOf(session);
       if (idx >= 0) tabPage = Math.floor(idx / 4);
       renderSessionTabs();
@@ -1505,12 +1679,13 @@
       }
       try {
         const payloadEnc = await cipher.encryptText(payload);
-        await apiFetch("/api/client/command", {
+        const res = await apiFetch("/api/client/command", {
           session: activeSession,
           type,
           payload_enc: payloadEnc,
         });
-        showToast(type === "text" ? "已发送指令" : `已发送按键: ${payload}`);
+        if (res && res.id) pendingCmdIds.add(res.id);
+        showToast(type === "text" ? formatPreviewToast("已发送成功", payload) : `已发送按键：${payload}`);
         setTimeout(() => pollOnce(false), 1100);
       } catch (err) {
         showToast("发送失败: " + (err.message || err));
@@ -1561,7 +1736,76 @@
         return;
       }
       const ok = await copyToClipboard(reply);
-      showToast(ok ? `已复制最新回复（共 ${reply.length} 字）` : "剪贴板写入失败，请点行标复制");
+      showToast(ok ? formatPreviewToast("已复制成功", reply) : "剪贴板写入失败，请点行标复制");
+    });
+
+    function renderGpuModal() {
+      const box = document.getElementById("gpuList");
+      if (!latestGpus || latestGpus.length === 0) {
+        box.innerHTML = `<div style="color:var(--text-muted);font-size:13px;padding:12px 0;">暂无 GPU 数据（等待节点心跳上报或该节点无 NVIDIA GPU）</div>`;
+        return;
+      }
+      box.innerHTML = latestGpus.map((g) => {
+        const pct = g.mem_total > 0 ? Math.min(100, Math.round((g.mem_used / g.mem_total) * 100)) : 0;
+        const barCls = pct >= 90 ? "full" : (pct >= 60 ? "high" : "");
+        return `<div class="gpu-card">
+          <div class="gpu-head"><span>GPU ${g.index} · ${escapeHtml(g.name || "")}</span><span>${g.util}% · ${g.temp}°C</span></div>
+          <div class="gpu-bar-bg"><div class="gpu-bar-fill ${barCls}" style="width:${pct}%"></div></div>
+          <div class="gpu-sub"><span>显存 ${g.mem_used} / ${g.mem_total} MiB</span><span>${pct}%</span></div>
+        </div>`;
+      }).join("");
+    }
+
+    document.getElementById("btnGpu").addEventListener("click", () => {
+      renderGpuModal();
+      elGpuModal.classList.add("open");
+    });
+    document.getElementById("closeGpu").addEventListener("click", () => elGpuModal.classList.remove("open"));
+    elGpuModal.addEventListener("click", (e) => { if (e.target === elGpuModal) elGpuModal.classList.remove("open"); });
+
+    function openNodeSwitcher() {
+      const box = document.getElementById("nodeSwitchList");
+      const merged = new Map();
+      (knownNodes || []).forEach((n) => merged.set(n.node_id, n));
+      (config.recentNodes || []).forEach((nid) => {
+        if (!merged.has(nid)) merged.set(nid, { node_id: nid, agent_online: false, agent_lag_ms: 0 });
+      });
+      if (config.nodeId && !merged.has(config.nodeId)) {
+        merged.set(config.nodeId, { node_id: config.nodeId, agent_online: false, agent_lag_ms: 0 });
+      }
+      box.innerHTML = "";
+      merged.forEach((n) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "node-row" + (n.node_id === config.nodeId ? " active" : "");
+        const dotCls = n.agent_online ? "online" : "offline";
+        const lagStr = n.agent_online ? (n.agent_lag_ms < 1000 ? `${Math.max(1, n.agent_lag_ms)}ms` : `${(n.agent_lag_ms / 1000).toFixed(1)}s`) : "离线";
+        btn.innerHTML = `<span style="display:flex;align-items:center;gap:8px;"><span class="status-dot ${dotCls}"></span><strong>${escapeHtml(n.node_id)}</strong></span><span style="font-size:11px;color:var(--text-muted);">${lagStr}</span>`;
+        btn.addEventListener("click", () => {
+          elNodeModal.classList.remove("open");
+          if (n.node_id !== config.nodeId) {
+            const recent = [n.node_id, ...(config.recentNodes || []).filter((x) => x !== n.node_id)].slice(0, 8);
+            config = { ...config, nodeId: n.node_id, recentNodes: recent };
+            saveConfig(config);
+            screenCache.clear();
+            sessionBadges = {};
+            seenTailHashes = {};
+            latestGpus = [];
+            hasPreloadedAll = false;
+            showToast(`已切换节点：${n.node_id}`);
+            pollOnce(true).then(schedulePoll);
+          }
+        });
+        box.appendChild(btn);
+      });
+      elNodeModal.classList.add("open");
+    }
+
+    document.getElementById("closeNodeModal").addEventListener("click", () => elNodeModal.classList.remove("open"));
+    elNodeModal.addEventListener("click", (e) => { if (e.target === elNodeModal) elNodeModal.classList.remove("open"); });
+    document.getElementById("openFullSettings").addEventListener("click", () => {
+      elNodeModal.classList.remove("open");
+      openSettings();
     });
 
     function autoResizeInput() {
@@ -1646,7 +1890,10 @@
 
     function closeSettings() { elModal.classList.remove("open"); }
 
-    document.getElementById("nodeBtn").addEventListener("click", openSettings);
+    document.getElementById("nodeBtn").addEventListener("click", () => {
+      if (!config.psk) openSettings();
+      else openNodeSwitcher();
+    });
     document.getElementById("closeSettings").addEventListener("click", closeSettings);
     elModal.addEventListener("click", (e) => { if (e.target === elModal) closeSettings(); });
 

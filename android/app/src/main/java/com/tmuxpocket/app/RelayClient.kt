@@ -15,6 +15,21 @@ data class ScreenSnapshot(
     val seq: Long,
 )
 
+data class GpuInfo(
+    val index: Int,
+    val name: String,
+    val memUsed: Int,
+    val memTotal: Int,
+    val util: Int,
+    val temp: Int,
+)
+
+data class NodeSummary(
+    val nodeId: String,
+    val agentOnline: Boolean,
+    val agentLagMs: Long,
+)
+
 data class PollResult(
     val activeSession: String,
     val availableSessions: List<String>,
@@ -23,6 +38,9 @@ data class PollResult(
     val screenEnc: String,
     val screenSeq: Long,
     val pendingCmds: Int,
+    val telemetryEnc: String = "",
+    val ackedCmdIds: List<String> = emptyList(),
+    val knownNodes: List<NodeSummary> = emptyList(),
     val allScreens: Map<String, ScreenSnapshot> = emptyMap(),
 )
 
@@ -92,6 +110,27 @@ class RelayClient(
                 }
             }
         }
+        val ackList = buildList {
+            val arr = res.optJSONArray("acked_cmd_ids")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val s = arr.optString(i, "")
+                    if (s.isNotEmpty()) add(s)
+                }
+            }
+        }
+        val nodesList = buildList {
+            val arr = res.optJSONArray("known_nodes")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val nid = o.optString("node_id", "")
+                    if (nid.isNotEmpty()) {
+                        add(NodeSummary(nid, o.optBoolean("agent_online", false), o.optLong("agent_lag_ms", 0L)))
+                    }
+                }
+            }
+        }
         return PollResult(
             activeSession = res.optString("active_session", activeSession),
             availableSessions = avail,
@@ -100,6 +139,9 @@ class RelayClient(
             screenEnc = res.optString("screen_enc", ""),
             screenSeq = res.optLong("screen_seq", 0L),
             pendingCmds = res.optInt("pending_cmds", 0),
+            telemetryEnc = res.optString("telemetry_enc", ""),
+            ackedCmdIds = ackList,
+            knownNodes = nodesList,
             allScreens = allMap,
         )
     }

@@ -182,6 +182,48 @@ class E2ECipher:
 _ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _LONG_RULE_RE = re.compile(r"^([ \t]*)([─━═\-–—_=~]{10,})([ \t]*)$")
 _INLINE_HLINE_RE = re.compile(r"([─━═\-–—_=~])\1{9,}")
+_BADGE_ERROR_RE = re.compile(r"(CUDA out of memory|\bOOM\b|Traceback \(most recent call last\)|\bFATAL\b|RuntimeError:|Exception:|显存不足|失败退出)", re.IGNORECASE)
+_BADGE_DONE_RE = re.compile(r"(ALL TESTS PASSED|全部完赛|已全部跑完|V2_BATCH_DONE|已推送到远端|completed with 'success')", re.IGNORECASE)
+
+
+def query_gpu_stats() -> List[dict]:
+    """Read-only nvidia-smi telemetry (never allocates GPU memory)."""
+    try:
+        proc = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return []
+        gpus = []
+        for line in proc.stdout.splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) < 6:
+                continue
+            try:
+                gpus.append(
+                    {
+                        "index": int(parts[0]),
+                        "name": parts[1],
+                        "mem_used": int(float(parts[2])),
+                        "mem_total": int(float(parts[3])),
+                        "util": int(float(parts[4])),
+                        "temp": int(float(parts[5])),
+                    }
+                )
+            except ValueError:
+                continue
+        return gpus
+    except Exception:
+        return []
 
 
 def _tmux_target(session: str) -> str:
@@ -226,8 +268,7 @@ def clean_pane_text(raw: str) -> str:
         blank_run = 0
         m = _LONG_RULE_RE.match(plain)
         if m:
-            ch = m.group(2)[0]
-            out.append(f"{m.group(1)}\x1b[2m{ch * 10}\x1b[0m")
+            out.append("──────────")
         else:
             out.append(_INLINE_HLINE_RE.sub(lambda mm: mm.group(1) * 10, s))
     # Trim leading/trailing empty lines
@@ -360,6 +401,8 @@ class TmuxPocketAgent:
         self._running = True
         self._consecutive_errors = 0
         self._last_hashes: Dict[str, str] = {}
+        self._last_tail_hashes: Dict[str, str] = {}
+        self._pending_acks: List[str] = []
         self._need_preload_all = True
 
     def _current_sessions(self) -> List[str]:
@@ -401,7 +444,7 @@ class TmuxPocketAgent:
     def _execute_commands(self, commands: List[dict]) -> int:
         executed = 0
         for item in commands:
-            cmd_id = item.get("id", "?")
+            cmd_id = str(item.get("id", "?"))
             session = str(item.get("session", self.active_session))
             cmd_type = str(item.get("type", ""))
             payload_enc = item.get("payload_enc", "")
@@ -418,6 +461,8 @@ class TmuxPocketAgent:
             ok, detail = send_tmux_command(session, cmd_type, payload)
             if ok:
                 executed += 1
+                if cmd_id and cmd_id != "?":
+                    self._pending_acks.append(cmd_id)
                 logging.info(
                     "Executed cmd=%s session=%s type=%s len=%d",
                     cmd_id,
@@ -434,6 +479,25 @@ class TmuxPocketAgent:
                     detail,
                 )
         return executed
+
+    def _scan_session_meta(self, available: List[str]) -> Dict[str, dict]:
+        """Lightweight tail scan of live tmux sessions for non-active tab badges."""
+        meta: Dict[str, dict] = {}
+        live = set(list_tmux_sessions())
+        for s in available:
+            if s not in live:
+                continue
+            tail = capture_tmux_pane(s, lines=25)
+            plain = _strip_ansi(tail)
+            h = hashlib.sha256(plain.encode("utf-8")).hexdigest()[:12]
+            status = "normal"
+            if _BADGE_ERROR_RE.search(plain):
+                status = "error"
+            elif _BADGE_DONE_RE.search(plain):
+                status = "done"
+            meta[s] = {"hash": h, "status": status}
+            self._last_tail_hashes[s] = h
+        return meta
 
     def _capture_if_changed(self, session: str, force: bool = False) -> Optional[str]:
         screen_text = capture_tmux_pane(session, self.capture_lines)
@@ -453,6 +517,10 @@ class TmuxPocketAgent:
             "session": self.active_session,
             "available_sessions": available,
         }
+        if self._pending_acks:
+            body["ack_cmd_ids"] = list(self._pending_acks)
+            self._pending_acks.clear()
+
         if self.viewer_online or force_capture:
             if self._need_preload_all:
                 screens_enc: Dict[str, str] = {}
@@ -469,6 +537,13 @@ class TmuxPocketAgent:
                 enc = self._capture_if_changed(self.active_session, force=force_capture)
                 if enc:
                     body["screen_enc"] = enc
+
+            # E2E-encrypted telemetry (GPU stats + per-session badge hashes/status)
+            gpus = query_gpu_stats()
+            session_meta = self._scan_session_meta(available)
+            body["telemetry_enc"] = self.cipher.encrypt_text(
+                json.dumps({"gpus": gpus, "sessions": session_meta}, ensure_ascii=False)
+            )
 
         resp = self._post_sync(body)
         new_active = str(resp.get("active_session", self.active_session))

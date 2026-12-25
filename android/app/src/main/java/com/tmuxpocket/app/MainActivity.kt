@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -82,6 +83,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 private val BgColor = Color(0xFF0D1117)
 private val SurfaceColor = Color(0xFF161B22)
@@ -101,6 +103,12 @@ private data class CachedScreen(
     val text: String,
     val seq: Long,
 )
+
+private fun formatPreviewToast(prefix: String, text: String): String {
+    val flat = text.replace(Regex("\\s+"), " ").trim()
+    val head = if (flat.length > 5) flat.take(5) + "……" else flat
+    return "$prefix：$head（共 ${text.length} chars）"
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -137,18 +145,40 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     var showPhrases by remember { mutableStateOf(false) }
 
     val screenCache = remember { mutableStateMapOf<String, CachedScreen>() }
+    val sessionBadges = remember { mutableStateMapOf<String, String>() }
+    val seenTailHashes = remember { mutableStateMapOf<String, String>() }
+    var latestGpus by remember { mutableStateOf<List<GpuInfo>>(emptyList()) }
+    var knownNodes by remember { mutableStateOf<List<NodeSummary>>(emptyList()) }
+    val pendingCmdIds = remember { mutableSetOf<String>() }
     var hasPreloadedAll by remember { mutableStateOf(false) }
     var agentOnline by remember { mutableStateOf(false) }
     var agentLagMs by remember { mutableLongStateOf(0L) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
     var inputText by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(config.relayUrl.isBlank() || config.psk.isBlank()) }
+    var showGpuDialog by remember { mutableStateOf(false) }
+    var showNodeSwitcher by remember { mutableStateOf(false) }
     var editingAliasSession by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
     var isUpdating by remember { mutableStateOf(false) }
+    var lastAppCopiedAt by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(Unit) {
         pendingUpdate = UpdateChecker.checkLatest(BuildConfig.VERSION_NAME)
+    }
+
+    // Listen to manual text-selection copy events and show unified preview Toast
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val listener = ClipboardManager.OnPrimaryClipChangedListener {
+            if (System.currentTimeMillis() - lastAppCopiedAt < 400L) return@OnPrimaryClipChangedListener
+            val clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+            if (clipText.isNotEmpty()) {
+                Toast.makeText(context, formatPreviewToast("已复制成功", clipText), Toast.LENGTH_SHORT).show()
+            }
+        }
+        cm.addPrimaryClipChangedListener(listener)
+        onDispose { cm.removePrimaryClipChangedListener(listener) }
     }
 
     val cipher = remember(config.psk) {
@@ -190,10 +220,11 @@ private fun TmuxPocketScreen(store: ConfigStore) {
         }
     }
 
-    fun copyText(text: String, toastMsg: String) {
+    fun copyText(text: String) {
+        lastAppCopiedAt = System.currentTimeMillis()
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("tmux-pocket", text))
-        Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, formatPreviewToast("已复制成功", text), Toast.LENGTH_SHORT).show()
     }
 
     suspend fun pollOnce(requestAll: Boolean) {
@@ -208,6 +239,70 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             errorBanner = null
             agentOnline = res.agentOnline
             agentLagMs = res.agentLagMs
+            if (res.knownNodes.isNotEmpty()) knownNodes = res.knownNodes
+
+            if (res.ackedCmdIds.isNotEmpty() && pendingCmdIds.isNotEmpty()) {
+                var acked = false
+                for (cid in res.ackedCmdIds) {
+                    if (pendingCmdIds.remove(cid)) acked = true
+                }
+                if (acked) {
+                    Toast.makeText(context, "✓ 终端已确认执行", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            if (res.telemetryEnc.isNotEmpty()) {
+                try {
+                    val telJson = withContext(Dispatchers.Default) {
+                        JSONObject(e2e.decryptText(res.telemetryEnc))
+                    }
+                    val gpuArr = telJson.optJSONArray("gpus")
+                    if (gpuArr != null) {
+                        latestGpus = buildList {
+                            for (i in 0 until gpuArr.length()) {
+                                val g = gpuArr.optJSONObject(i) ?: continue
+                                add(
+                                    GpuInfo(
+                                        index = g.optInt("index", i),
+                                        name = g.optString("name", ""),
+                                        memUsed = g.optInt("mem_used", 0),
+                                        memTotal = g.optInt("mem_total", 0),
+                                        util = g.optInt("util", 0),
+                                        temp = g.optInt("temp", 0),
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    val sessObj = telJson.optJSONObject("sessions")
+                    if (sessObj != null) {
+                        val keys = sessObj.keys()
+                        while (keys.hasNext()) {
+                            val s = keys.next()
+                            val info = sessObj.optJSONObject(s) ?: continue
+                            val h = info.optString("hash", "")
+                            val st = info.optString("status", "normal")
+                            if (s == activeSession) {
+                                seenTailHashes[s] = h
+                                sessionBadges.remove(s)
+                            } else {
+                                val prevH = seenTailHashes[s]
+                                if (prevH == null) {
+                                    seenTailHashes[s] = h
+                                } else if (prevH != h) {
+                                    seenTailHashes[s] = h
+                                    sessionBadges[s] = when (st) {
+                                        "error" -> "error"
+                                        "done" -> "done"
+                                        else -> "updated"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+
             if (res.availableSessions.isNotEmpty() && res.availableSessions != availableSessions) {
                 availableSessions = res.availableSessions
             }
@@ -260,8 +355,10 @@ private fun TmuxPocketScreen(store: ConfigStore) {
         scope.launch {
             try {
                 val enc = withContext(Dispatchers.Default) { e2e.encryptText(payload) }
-                c.sendCommand(activeSession, type, enc)
-                val msg = if (type == "text") "已发送指令" else "已发送按键: $payload"
+                val res = c.sendCommand(activeSession, type, enc)
+                val cmdId = res.optString("id", "")
+                if (cmdId.isNotEmpty()) pendingCmdIds.add(cmdId)
+                val msg = if (type == "text") formatPreviewToast("已发送成功", payload) else "已发送按键：$payload"
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 delay(1000L)
                 pollOnce(requestAll = false)
@@ -274,6 +371,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     fun switchSession(target: String) {
         if (target == activeSession) return
         activeSession = target
+        sessionBadges.remove(target)
         val idx = availableSessions.indexOf(target)
         if (idx >= 0) tabPage = idx / 4
         autoStick = true
@@ -319,7 +417,10 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             Surface(
                 modifier = Modifier
                     .weight(0.32f)
-                    .clickable { showSettings = true },
+                    .clickable {
+                        if (config.psk.isBlank() || config.relayUrl.isBlank()) showSettings = true
+                        else showNodeSwitcher = true
+                    },
                 shape = RoundedCornerShape(10.dp),
                 color = Surface2Color,
                 border = BorderStroke(1.dp, BorderColor)
@@ -372,6 +473,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 pageSlice.forEach { sess ->
                     val active = sess == activeSession
                     val alias = config.aliases[sess].orEmpty()
+                    val badge = if (!active) sessionBadges[sess] else null
                     Surface(
                         modifier = Modifier
                             .weight(1f)
@@ -384,29 +486,46 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                         color = if (active) AccentBlue.copy(alpha = 0.16f) else Surface2Color,
                         border = BorderStroke(1.dp, if (active) AccentBlue else BorderColor)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 3.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = sess,
-                                color = if (active) AccentBlue else TextMuted,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                lineHeight = 15.sp
-                            )
-                            if (alias.isNotEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 3.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
                                 Text(
-                                    text = alias,
-                                    color = if (active) Color(0xFFA5D6FF) else TextMuted,
-                                    fontSize = 9.sp,
+                                    text = sess,
+                                    color = if (active) AccentBlue else TextMuted,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    lineHeight = 11.sp
+                                    lineHeight = 15.sp
+                                )
+                                if (alias.isNotEmpty()) {
+                                    Text(
+                                        text = alias,
+                                        color = if (active) Color(0xFFA5D6FF) else TextMuted,
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        lineHeight = 11.sp
+                                    )
+                                }
+                            }
+                            if (badge != null) {
+                                val bColor = when (badge) {
+                                    "error" -> OfflineRed
+                                    "done" -> OnlineGreen
+                                    else -> AccentBlue
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(bColor)
                                 )
                             }
                         }
@@ -471,11 +590,41 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                         key = { b ->
                             when (b) {
                                 is TerminalBlock.Line -> "L_${b.lineIndex}"
+                                is TerminalBlock.Divider -> "D_${b.lineIndex}"
                                 is TerminalBlock.Table -> "T_${b.startLineIndex}"
                             }
                         }
                     ) { block ->
                         when (block) {
+                            is TerminalBlock.Divider -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${block.lineIndex + 1}",
+                                        color = GutterColor,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier
+                                            .width(30.dp)
+                                            .clickable {
+                                                val sliced = ReplyExtractor.extractFromLineToEnd(currentText, block.lineIndex)
+                                                if (sliced.isNotEmpty()) copyText(sliced)
+                                            }
+                                            .padding(end = 6.dp)
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.weight(1f),
+                                        thickness = 1.dp,
+                                        color = BorderColor
+                                    )
+                                }
+                            }
+
                             is TerminalBlock.Line -> {
                                 val colored = remember(block.rawText) { AnsiParser.parse(block.rawText) }
                                 Row(
@@ -495,7 +644,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                                 if (sliced.isEmpty()) {
                                                     Toast.makeText(context, "该行下方无有效内容", Toast.LENGTH_SHORT).show()
                                                 } else {
-                                                    copyText(sliced, "已从第 ${block.lineIndex + 1} 行复制到末尾（共 ${sliced.length} 字）")
+                                                    copyText(sliced)
                                                 }
                                             }
                                             .padding(end = 6.dp, top = 2.dp)
@@ -633,7 +782,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 if (reply.isEmpty()) {
                     Toast.makeText(context, "当前画面无可提取的回复内容", Toast.LENGTH_SHORT).show()
                 } else {
-                    copyText(reply, "已复制最新回复（共 ${reply.length} 字）")
+                    copyText(reply)
                 }
             }
             QuickPill(
@@ -642,6 +791,8 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 bgColor = if (showPhrases) StaleYellow.copy(alpha = 0.18f) else Surface2Color,
                 borderColor = if (showPhrases) StaleYellow else BorderColor,
             ) { showPhrases = !showPhrases }
+
+            QuickPill(label = "GPU") { showGpuDialog = true }
 
             QuickPill(label = if (wrapMode) "横滑看表" else "自动折行") { wrapMode = !wrapMode }
 
@@ -744,6 +895,145 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 TextButton(onClick = { editingAliasSession = null }) {
                     Text("取消", color = TextMuted)
                 }
+            }
+        )
+    }
+
+    if (showGpuDialog) {
+        AlertDialog(
+            onDismissRequest = { showGpuDialog = false },
+            containerColor = SurfaceColor,
+            title = { Text("GPU 实时监控", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (latestGpus.isEmpty()) {
+                        Text("暂无 GPU 数据（等待节点上报或无 NVIDIA GPU）", color = TextMuted, fontSize = 13.sp)
+                    } else {
+                        latestGpus.forEach { g ->
+                            val pct = if (g.memTotal > 0) (g.memUsed * 100 / g.memTotal).coerceIn(0, 100) else 0
+                            val barColor = when {
+                                pct >= 90 -> OfflineRed
+                                pct >= 60 -> StaleYellow
+                                else -> AccentBlue
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = BgColor,
+                                border = BorderStroke(1.dp, BorderColor),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("GPU ${g.index} · ${g.name}", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                        Text("${g.util}% · ${g.temp}°C", color = TextMuted, fontSize = 11.sp)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Surface2Color)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(pct / 100f)
+                                                .height(7.dp)
+                                                .background(barColor)
+                                        )
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("显存 ${g.memUsed} / ${g.memTotal} MiB", color = TextMuted, fontSize = 11.sp)
+                                        Text("$pct%", color = TextMuted, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showGpuDialog = false }) { Text("关闭", color = AccentBlue) }
+            }
+        )
+    }
+
+    if (showNodeSwitcher) {
+        val mergedNodes = remember(knownNodes, config.recentNodes, config.nodeId) {
+            val map = LinkedHashMap<String, NodeSummary>()
+            knownNodes.forEach { map[it.nodeId] = it }
+            config.recentNodes.forEach { nid ->
+                if (!map.containsKey(nid)) map[nid] = NodeSummary(nid, false, 0L)
+            }
+            if (config.nodeId.isNotBlank() && !map.containsKey(config.nodeId)) {
+                map[config.nodeId] = NodeSummary(config.nodeId, false, 0L)
+            }
+            map.values.toList()
+        }
+        AlertDialog(
+            onDismissRequest = { showNodeSwitcher = false },
+            containerColor = SurfaceColor,
+            title = { Text("切换节点", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    mergedNodes.forEach { n ->
+                        val isCur = n.nodeId == config.nodeId
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showNodeSwitcher = false
+                                    if (!isCur) {
+                                        store.save(config.copy(nodeId = n.nodeId))
+                                        config = store.load()
+                                        screenCache.clear()
+                                        sessionBadges.clear()
+                                        seenTailHashes.clear()
+                                        latestGpus = emptyList()
+                                        hasPreloadedAll = false
+                                        Toast.makeText(context, "已切换节点：${n.nodeId}", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = BgColor,
+                            border = BorderStroke(1.dp, if (isCur) AccentBlue else BorderColor)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(if (n.agentOnline) OnlineGreen else OfflineRed)
+                                    )
+                                    Text(n.nodeId, color = if (isCur) AccentBlue else TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                }
+                                val lagStr = if (n.agentOnline) {
+                                    if (n.agentLagMs < 1000L) "${n.agentLagMs.coerceAtLeast(1)}ms" else String.format("%.1fs", n.agentLagMs / 1000.0)
+                                } else "离线"
+                                Text(lagStr, color = TextMuted, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showNodeSwitcher = false
+                        showSettings = true
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgColor)
+                ) { Text("完整设置", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNodeSwitcher = false }) { Text("关闭", color = TextMuted) }
             }
         )
     }
@@ -1053,12 +1343,12 @@ private fun SettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("终端字号: ${fontSizeSp.toInt()}sp", color = TextMuted, fontSize = 12.sp)
+                Text("终端字号: ${fontSizeSp.toInt()}pt (2~24)", color = TextMuted, fontSize = 12.sp)
                 Slider(
                     value = fontSizeSp,
                     onValueChange = { fontSizeSp = it },
-                    valueRange = 11f..18f,
-                    steps = 6
+                    valueRange = 2f..24f,
+                    steps = 21
                 )
                 TextButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
                     Text("检查 APK 新版本（覆盖安装保留配置）", color = AccentBlue, fontSize = 13.sp)

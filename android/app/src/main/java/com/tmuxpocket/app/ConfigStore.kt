@@ -62,7 +62,7 @@ class ConfigStore(context: Context) {
             token = prefs.getString("token", "") ?: "",
             psk = prefs.getString("psk", "") ?: "",
             customRegex = prefs.getString("custom_regex", "") ?: "",
-            fontSizeSp = prefs.getInt("font_size_sp", 12).coerceIn(11, 18),
+            fontSizeSp = prefs.getInt("font_size_sp", 12).coerceIn(2, 24),
             pollSec = prefs.getInt("poll_sec", 5).coerceIn(2, 15),
             recentNodes = recent,
             aliases = aliases,
@@ -89,7 +89,7 @@ class ConfigStore(context: Context) {
             .putString("token", cfg.token.trim())
             .putString("psk", cfg.psk.trim())
             .putString("custom_regex", cfg.customRegex.trim())
-            .putInt("font_size_sp", cfg.fontSizeSp.coerceIn(11, 18))
+            .putInt("font_size_sp", cfg.fontSizeSp.coerceIn(2, 24))
             .putInt("poll_sec", cfg.pollSec.coerceIn(2, 15))
             .putString("recent_nodes", mergedRecent.joinToString("\n"))
             .putString("session_aliases", aliasObj.toString())

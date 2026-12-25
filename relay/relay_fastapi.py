@@ -91,6 +91,8 @@ class RelayStore:
                 "available_sessions": list(ALLOWED_SESSIONS),
                 "viewer_online_until": 0.0,
                 "agent_last_seen": 0.0,
+                "telemetry_enc": "",
+                "acked_cmd_ids": [],
                 "sessions": {
                     s: {"screen_enc": "", "updated_at": 0.0, "seq": 0}
                     for s in ALLOWED_SESSIONS
@@ -135,6 +137,19 @@ class RelayStore:
                 entry["updated_at"] = now
                 entry["seq"] += 1
 
+            telemetry_enc = body.get("telemetry_enc")
+            if isinstance(telemetry_enc, str) and len(telemetry_enc) > 0:
+                node["telemetry_enc"] = telemetry_enc
+
+            ack_ids = body.get("ack_cmd_ids")
+            if isinstance(ack_ids, list):
+                for cid in ack_ids:
+                    cs = str(cid or "")
+                    if cs and cs not in node["acked_cmd_ids"]:
+                        node["acked_cmd_ids"].append(cs)
+                if len(node["acked_cmd_ids"]) > 32:
+                    node["acked_cmd_ids"] = node["acked_cmd_ids"][-32:]
+
             commands: List[Dict[str, Any]] = list(node["cmd_queue"])
             node["cmd_queue"].clear()
             viewer_online = now < node["viewer_online_until"]
@@ -164,6 +179,18 @@ class RelayStore:
             )
             last_seen = node["agent_last_seen"]
             lag_ms = max(0.0, (now - last_seen) * 1000.0) if last_seen > 0 else 0.0
+            known_nodes = []
+            for n in self._nodes.values():
+                if n["agent_last_seen"] > 0 or n["node_id"] == node["node_id"]:
+                    n_lag = max(0.0, (now - n["agent_last_seen"]) * 1000.0) if n["agent_last_seen"] > 0 else 0.0
+                    known_nodes.append(
+                        {
+                            "node_id": n["node_id"],
+                            "agent_online": n["agent_last_seen"] > 0 and (now - n["agent_last_seen"]) < AGENT_ONLINE_THRESHOLD_SECONDS,
+                            "agent_lag_ms": round(n_lag),
+                        }
+                    )
+
             resp: Dict[str, Any] = {
                 "ok": True,
                 "server_time": now,
@@ -177,6 +204,9 @@ class RelayStore:
                 "screen_enc": sess["screen_enc"],
                 "screen_updated_at": sess["updated_at"],
                 "screen_seq": sess["seq"],
+                "telemetry_enc": node["telemetry_enc"],
+                "acked_cmd_ids": list(node["acked_cmd_ids"]),
+                "known_nodes": known_nodes,
                 "pending_cmds": len(node["cmd_queue"]),
             }
             if body.get("include_all"):

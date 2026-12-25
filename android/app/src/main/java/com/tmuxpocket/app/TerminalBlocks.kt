@@ -2,10 +2,12 @@ package com.tmuxpocket.app
 
 sealed class TerminalBlock {
     data class Line(val lineIndex: Int, val rawText: String) : TerminalBlock()
+    data class Divider(val lineIndex: Int) : TerminalBlock()
     data class Table(val startLineIndex: Int, val rows: List<List<String>>, val hasHeader: Boolean) : TerminalBlock()
 }
 
 object TerminalBlocks {
+    private val HR_LINE_RE = Regex("^[\\s]*[─━═\\-–—_=~]{8,}[\\s]*$")
     private val TABLE_SEP_RE = Regex("^[\\s┌┐└┘├┤┬┴┼╭╮╰╯─━═|+\\-:]+$")
     private val BOX_BORDER_CHARS = Regex("[┼├┤┬┴]")
 
@@ -36,6 +38,11 @@ object TerminalBlocks {
         var i = 0
 
         while (i < lines.size) {
+            if (HR_LINE_RE.matches(plainLines[i])) {
+                blocks.add(TerminalBlock.Divider(i))
+                i++
+                continue
+            }
             if (isTableDataLine(plainLines[i]) || isTableBorderLine(plainLines[i])) {
                 var j = i
                 var dataRows = 0
