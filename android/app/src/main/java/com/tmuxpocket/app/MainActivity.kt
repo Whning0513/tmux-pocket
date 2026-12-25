@@ -147,6 +147,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     var activeSession by remember { mutableStateOf("0") }
     var wrapMode by remember { mutableStateOf(true) }
     var showPhrases by remember { mutableStateOf(false) }
+    var showKeysDrawer by remember { mutableStateOf(false) }
 
     val screenCache = remember { mutableStateMapOf<String, CachedScreen>() }
     val sessionBadges = remember { mutableStateMapOf<String, String>() }
@@ -842,6 +843,54 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             }
         }
 
+        // Extended Keys Drawer
+        if (showKeysDrawer) {
+            HorizontalDivider(color = BorderColor)
+            val extKeys = listOf(
+                listOf("Alt+M" to "M-m", "Shift+Tab" to "BTab", "Tab" to "Tab", "Ctrl+O" to "C-o"),
+                listOf("Ctrl+U" to "C-u", "Ctrl+L" to "C-l", "Ctrl+D" to "C-d", "Ctrl+Z" to "C-z"),
+                listOf("←" to "Left", "→" to "Right", "Space" to "Space", "退格" to "BSpace"),
+                listOf("n + 回车" to "n_enter", "Ctrl+A" to "C-a", "Ctrl+E" to "C-e", "Ctrl+R" to "C-r"),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF12171F))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                extKeys.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        rowItems.forEach { (label, keyCode) ->
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clickable { sendCommand("key", keyCode) },
+                                shape = RectangleShape,
+                                color = Surface2Color,
+                                border = BorderStroke(1.dp, BorderColor)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        color = TextPrimary,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         HorizontalDivider(color = BorderColor)
 
         // 3. One-Hand Quick-Action Pill Bar
@@ -880,7 +929,19 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 textColor = if (showPhrases) Color(0xFFE3B341) else TextPrimary,
                 bgColor = if (showPhrases) StaleYellow.copy(alpha = 0.18f) else Surface2Color,
                 borderColor = if (showPhrases) StaleYellow else BorderColor,
-            ) { showPhrases = !showPhrases }
+            ) {
+                showKeysDrawer = false
+                showPhrases = !showPhrases
+            }
+            QuickPill(
+                label = "快捷键",
+                textColor = if (showKeysDrawer) Color(0xFFE3B341) else TextPrimary,
+                bgColor = if (showKeysDrawer) StaleYellow.copy(alpha = 0.18f) else Surface2Color,
+                borderColor = if (showKeysDrawer) StaleYellow else BorderColor,
+            ) {
+                showPhrases = false
+                showKeysDrawer = !showKeysDrawer
+            }
 
             QuickPill(label = if (wrapMode) "横滑看表" else "自动折行") { wrapMode = !wrapMode }
 
@@ -890,6 +951,9 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 bgColor = OnlineGreen.copy(alpha = 0.16f),
                 borderColor = OnlineGreen.copy(alpha = 0.6f),
             ) { sendCommand("key", "y_enter") }
+
+            QuickPill(label = "Alt+M") { sendCommand("key", "M-m") }
+            QuickPill(label = "Shift+Tab") { sendCommand("key", "BTab") }
 
             QuickPill(
                 label = "Ctrl+C",

@@ -402,6 +402,27 @@
     }
     .fab-bottom.show { display: inline-flex; }
 
+    .keys-drawer {
+      display: none;
+      padding: 8px 10px;
+      background: #12171f;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .keys-drawer.open { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .key-cell {
+      height: 34px;
+      border: 1px solid var(--border);
+      border-radius: 0;
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .key-cell:active { border-color: var(--accent); color: var(--accent); }
+
     /* Phrases Drawer */
     .phrases-drawer {
       display: none;
@@ -717,13 +738,36 @@
     <!-- Phrases Drawer -->
     <div id="phrasesDrawer" class="phrases-drawer"></div>
 
+    <!-- Extended Keys Drawer -->
+    <div id="keysDrawer" class="keys-drawer">
+      <button class="key-cell" data-key="M-m" type="button">Alt+M</button>
+      <button class="key-cell" data-key="BTab" type="button">Shift+Tab</button>
+      <button class="key-cell" data-key="Tab" type="button">Tab</button>
+      <button class="key-cell" data-key="C-o" type="button">Ctrl+O</button>
+      <button class="key-cell" data-key="C-u" type="button">Ctrl+U</button>
+      <button class="key-cell" data-key="C-l" type="button">Ctrl+L</button>
+      <button class="key-cell" data-key="C-d" type="button">Ctrl+D</button>
+      <button class="key-cell" data-key="C-z" type="button">Ctrl+Z</button>
+      <button class="key-cell" data-key="Left" type="button">←</button>
+      <button class="key-cell" data-key="Right" type="button">→</button>
+      <button class="key-cell" data-key="Space" type="button">Space</button>
+      <button class="key-cell" data-key="BSpace" type="button">退格</button>
+      <button class="key-cell" data-key="n_enter" type="button">n + 回车</button>
+      <button class="key-cell" data-key="C-a" type="button">Ctrl+A</button>
+      <button class="key-cell" data-key="C-e" type="button">Ctrl+E</button>
+      <button class="key-cell" data-key="C-r" type="button">Ctrl+R</button>
+    </div>
+
     <!-- 3. Quick-Action Pill Bar -->
     <div class="quickbar">
       <button id="btnRefresh" class="pill" type="button">刷新</button>
       <button id="btnCopyReply" class="pill primary" type="button">复制最新回复</button>
       <button id="btnPhrases" class="pill" type="button">惯用语</button>
+      <button id="btnKeys" class="pill" type="button">快捷键</button>
       <button id="btnWrapToggle" class="pill" type="button">横滑看表</button>
       <button class="pill confirm" data-key="y_enter" type="button">y + 回车</button>
+      <button class="pill" data-key="M-m" type="button">Alt+M</button>
+      <button class="pill" data-key="BTab" type="button">Shift+Tab</button>
       <button class="pill danger" data-key="C-c" type="button">Ctrl+C</button>
       <button class="pill" data-key="Escape" type="button">Esc</button>
       <button class="pill" data-key="Enter" type="button">回车</button>
@@ -1354,6 +1398,7 @@
     const elGpuModal = document.getElementById("gpuModal");
     const elNodeModal = document.getElementById("nodeModal");
     const elDrawer = document.getElementById("phrasesDrawer");
+    const elKeysDrawer = document.getElementById("keysDrawer");
 
     // Detect manual copy (Ctrl+C / mobile copy menu) and show unified preview toast
     document.addEventListener("copy", () => {
@@ -1828,12 +1873,21 @@
     });
 
     document.getElementById("btnPhrases").addEventListener("click", (e) => {
+      elKeysDrawer.classList.remove("open");
+      document.getElementById("btnKeys").classList.remove("active-pill");
       const open = elDrawer.classList.toggle("open");
       e.currentTarget.classList.toggle("active-pill", open);
       if (open) renderPhrasesDrawer();
     });
 
-    document.querySelectorAll(".quickbar .pill[data-key]").forEach((btn) => {
+    document.getElementById("btnKeys").addEventListener("click", (e) => {
+      elDrawer.classList.remove("open");
+      document.getElementById("btnPhrases").classList.remove("active-pill");
+      const open = elKeysDrawer.classList.toggle("open");
+      e.currentTarget.classList.toggle("active-pill", open);
+    });
+
+    document.querySelectorAll(".quickbar .pill[data-key], .keys-drawer .key-cell[data-key]").forEach((btn) => {
       btn.addEventListener("click", () => sendCommand("key", btn.dataset.key));
     });
 

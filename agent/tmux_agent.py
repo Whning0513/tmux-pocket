@@ -60,10 +60,19 @@ ALLOWED_KEYS = {
     "C-d",
     "C-z",
     "C-l",
+    "C-o",
+    "C-u",
+    "C-a",
+    "C-e",
+    "C-r",
+    "M-m",
+    "M-Enter",
     "Up",
     "Down",
     "Left",
     "Right",
+    "PageUp",
+    "PageDown",
     "Tab",
     "BTab",
     "BSpace",
@@ -401,6 +410,9 @@ def send_tmux_command(session: str, cmd_type: str, payload: str) -> Tuple[bool, 
             if payload == "y_enter":
                 # Convenience combo: send literal 'y' then Enter
                 ok, msg = send_tmux_command(session, "text", "y")
+                return ok, msg
+            if payload == "n_enter":
+                ok, msg = send_tmux_command(session, "text", "n")
                 return ok, msg
             if payload not in ALLOWED_KEYS:
                 return False, f"disallowed key: {payload}"
