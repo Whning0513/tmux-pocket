@@ -1378,6 +1378,7 @@
     let knownNodes = [];
     let pendingCmdIds = new Set();
     let hasPreloadedAll = false;
+    let consecutivePollErrors = 0;
     let lastActivityMs = Date.now();
     let autoStick = true;
     let wrapMode = true;
@@ -1649,6 +1650,7 @@
           include_all: requestAll || !hasPreloadedAll,
           force_refresh: forceRefresh,
         });
+        consecutivePollErrors = 0;
         setBanner("");
         updateHeaderMeta(Boolean(data.agent_online), Number(data.agent_lag_ms || 0));
 
@@ -1759,8 +1761,12 @@
           renderActiveSession(false);
         }
       } catch (err) {
-        setBanner(err.message || String(err));
-        updateHeaderMeta(false, 0);
+        consecutivePollErrors += 1;
+        // Debounce single transient network hiccups; only mark offline after 3 consecutive failures
+        if (consecutivePollErrors >= 3) {
+          setBanner(err.message || String(err));
+          updateHeaderMeta(false, 0);
+        }
       }
     }
 

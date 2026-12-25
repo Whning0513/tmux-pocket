@@ -156,6 +156,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     var knownNodes by remember { mutableStateOf<List<NodeSummary>>(emptyList()) }
     val pendingCmdIds = remember { mutableSetOf<String>() }
     var hasPreloadedAll by remember { mutableStateOf(false) }
+    var consecutivePollErrors by remember { mutableIntStateOf(0) }
     var lastActivityMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var agentOnline by remember { mutableStateOf(false) }
     var agentLagMs by remember { mutableLongStateOf(0L) }
@@ -253,6 +254,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 includeAll = requestAll || !hasPreloadedAll,
                 forceRefresh = forceRefresh,
             )
+            consecutivePollErrors = 0
             errorBanner = null
             agentOnline = res.agentOnline
             agentLagMs = res.agentLagMs
@@ -356,8 +358,11 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 }
             }
         } catch (e: Exception) {
-            errorBanner = e.message ?: e.toString()
-            agentOnline = false
+            consecutivePollErrors += 1
+            if (consecutivePollErrors >= 3) {
+                errorBanner = e.message ?: e.toString()
+                agentOnline = false
+            }
         }
     }
 

@@ -475,6 +475,7 @@ class TmuxPocketAgent:
         self._last_hashes: Dict[str, str] = {}
         self._last_tail_hashes: Dict[str, str] = {}
         self._pending_acks: List[str] = []
+        self._preload_queue: List[str] = []
         self._need_preload_all = True
         self._last_change_mono = time.monotonic()
         self._last_telemetry_mono = 0.0
@@ -599,22 +600,32 @@ class TmuxPocketAgent:
         content_changed = False
         if self.viewer_online or force_capture:
             if self._need_preload_all:
-                screens_enc: Dict[str, str] = {}
                 live_set = set(list_tmux_sessions())
-                targets = [s for s in available if s in live_set or s == self.active_session]
-                for s in targets:
-                    enc = self._capture_if_changed(s, force=True)
-                    if enc:
-                        screens_enc[s] = enc
-                if screens_enc:
-                    body["screens_enc"] = screens_enc
-                    content_changed = True
+                self._preload_queue = [
+                    s for s in available if s in live_set and s != self.active_session
+                ]
                 self._need_preload_all = False
+                # Always push active session FIRST in a small, fast POST (<60KB)
+                enc = self._capture_if_changed(self.active_session, force=True)
+                if enc:
+                    body["screen_enc"] = enc
+                    content_changed = True
             else:
                 enc = self._capture_if_changed(self.active_session, force=force_capture)
                 if enc:
                     body["screen_enc"] = enc
                     content_changed = True
+                # Trickle-preload 1 background session per tick to avoid 450KB single-POST timeouts
+                if self._preload_queue and "screen_enc" not in body:
+                    bg_sess = self._preload_queue.pop(0)
+                    bg_enc = self._capture_if_changed(bg_sess, force=True)
+                    if bg_enc:
+                        body["screens_enc"] = {bg_sess: bg_enc}
+                elif self._preload_queue:
+                    bg_sess = self._preload_queue.pop(0)
+                    bg_enc = self._capture_if_changed(bg_sess, force=True)
+                    if bg_enc:
+                        body["screens_enc"] = {bg_sess: bg_enc}
 
             # Throttle GPU + multi-session badge telemetry to once every 4s for low overhead
             if now_mono - self._last_telemetry_mono >= 4.0:
@@ -719,7 +730,7 @@ def main() -> int:
     active_poll = float(os.environ.get("ACTIVE_POLL", "1.0"))
     steady_poll = float(os.environ.get("STEADY_POLL", "1.0"))
     idle_poll = float(os.environ.get("IDLE_POLL", "15.0"))
-    http_timeout = float(os.environ.get("HTTP_TIMEOUT", "10"))
+    http_timeout = float(os.environ.get("HTTP_TIMEOUT", "15"))
 
     if not relay_url:
         logging.error("Missing required environment variable: RELAY_URL")

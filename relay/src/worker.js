@@ -80,6 +80,7 @@ export class PocketRelayDO {
     this.env = env;
     this.nodes = new Map();
     this._loaded = false;
+    this._lastPersistAt = 0;
   }
 
   async _ensureLoaded() {
@@ -106,7 +107,10 @@ export class PocketRelayDO {
     } catch (_) {}
   }
 
-  async _persistMeta() {
+  async _persistMeta(force = false) {
+    const now = Date.now();
+    if (!force && now - this._lastPersistAt < 10000) return;
+    this._lastPersistAt = now;
     try {
       const out = {};
       for (const [id, n] of this.nodes.entries()) {
