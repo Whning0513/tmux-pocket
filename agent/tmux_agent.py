@@ -453,7 +453,7 @@ class TmuxPocketAgent:
         capture_lines: int = 400,
         active_poll: float = 1.0,
         steady_poll: float = 1.0,
-        idle_poll: float = 15.0,
+        idle_poll: float = 10.0,
         http_timeout: float = 10.0,
     ) -> None:
         self.relay_url = relay_url.rstrip("/")
@@ -698,7 +698,7 @@ class TmuxPocketAgent:
                     self._consecutive_errors = 0
             except urllib.error.HTTPError as exc:
                 self._consecutive_errors += 1
-                backoff = min(30.0, 2.0 * min(self._consecutive_errors, 15))
+                backoff = 0.5 if self._consecutive_errors == 1 else min(15.0, 2.0 * self._consecutive_errors)
                 if exc.code == 401:
                     logging.error("Relay auth failed (HTTP 401): check RELAY_TOKEN")
                 else:
@@ -706,7 +706,7 @@ class TmuxPocketAgent:
                 next_sleep = backoff
             except Exception as exc:
                 self._consecutive_errors += 1
-                backoff = min(30.0, 2.0 * min(self._consecutive_errors, 15))
+                backoff = 0.5 if self._consecutive_errors == 1 else min(15.0, 2.0 * self._consecutive_errors)
                 logging.warning("Relay unreachable (%s), retrying in %.1fs", exc, backoff)
                 next_sleep = backoff
 
@@ -729,7 +729,7 @@ def main() -> int:
     capture_lines = int(os.environ.get("CAPTURE_LINES", "400"))
     active_poll = float(os.environ.get("ACTIVE_POLL", "1.0"))
     steady_poll = float(os.environ.get("STEADY_POLL", "1.0"))
-    idle_poll = float(os.environ.get("IDLE_POLL", "15.0"))
+    idle_poll = float(os.environ.get("IDLE_POLL", "10.0"))
     http_timeout = float(os.environ.get("HTTP_TIMEOUT", "15"))
 
     if not relay_url:

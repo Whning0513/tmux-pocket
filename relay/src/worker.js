@@ -90,6 +90,18 @@ export class PocketRelayDO {
       const saved = await this.state.storage.get("nodes_meta");
       if (saved && typeof saved === "object") {
         for (const [id, meta] of Object.entries(saved)) {
+          const sessions = {};
+          const sessMap = await this.state.storage.list({ prefix: `scr:${id}:` });
+          for (const [k, v] of sessMap.entries()) {
+            const sname = k.slice(`scr:${id}:`.length);
+            if (sname && v && typeof v.screen_enc === "string") {
+              sessions[sname] = {
+                screen_enc: v.screen_enc,
+                updated_at: Number(v.updated_at) || 0,
+                seq: Number(v.seq) || 0,
+              };
+            }
+          }
           this.nodes.set(id, {
             node_id: id,
             active_session: meta.active_session || "0",
@@ -99,7 +111,7 @@ export class PocketRelayDO {
             agent_last_seen: Number(meta.agent_last_seen) || 0,
             telemetry_enc: typeof meta.telemetry_enc === "string" ? meta.telemetry_enc : "",
             acked_cmd_ids: [],
-            sessions: {},
+            sessions,
             cmd_queue: [],
           });
         }
@@ -169,6 +181,7 @@ export class PocketRelayDO {
       }
 
       const nowMs = Date.now();
+      const dirtyScreens = [];
       if (body.screens_enc && typeof body.screens_enc === "object") {
         for (const [k, v] of Object.entries(body.screens_enc)) {
           if (isValidSessionName(k) && typeof v === "string" && v.length > 0) {
@@ -178,6 +191,7 @@ export class PocketRelayDO {
             node.sessions[k].screen_enc = v;
             node.sessions[k].updated_at = now;
             node.sessions[k].seq = Math.max((node.sessions[k].seq || 0) + 1, nowMs);
+            dirtyScreens.push([k, node.sessions[k]]);
           }
         }
       }
@@ -191,6 +205,14 @@ export class PocketRelayDO {
         entry.screen_enc = body.screen_enc;
         entry.updated_at = now;
         entry.seq = Math.max((entry.seq || 0) + 1, nowMs);
+        dirtyScreens.push([sess, entry]);
+      }
+
+      // Persist changed screens to DO storage so cold-start NEVER shows blank screens
+      for (const [sk, sv] of dirtyScreens) {
+        if (sv.screen_enc.length <= 120000) {
+          this.state.storage.put(`scr:${node.node_id}:${sk}`, sv).catch(() => {});
+        }
       }
 
       if (typeof body.telemetry_enc === "string" && body.telemetry_enc.length > 0) {

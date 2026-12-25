@@ -61,8 +61,8 @@ class RelayClient(
         val url = URL("$base$path?node_id=$encodedNode")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 8000
-            readTimeout = 8000
+            connectTimeout = 12000
+            readTimeout = 12000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("User-Agent", "tmux-pocket-android/1.0")
