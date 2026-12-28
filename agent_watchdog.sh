@@ -16,24 +16,22 @@ if ! flock -n 9; then
   exit 0
 fi
 
-# Persist proxy env if present in caller shell and not yet in .env
-if [[ -f "$ROOT_DIR/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "$ROOT_DIR/.env"
-  set +a
-fi
-
-export CUDA_VISIBLE_DEVICES=""
-export MAX_UPTIME_SEC="${MAX_UPTIME_SEC:-7200}"
-export STALL_EXIT_SEC="${STALL_EXIT_SEC:-120}"
-
 while true; do
+  if [[ -f "$ROOT_DIR/.env" ]]; then
+    set -a
+    # shellcheck disable=SC1091
+    source "$ROOT_DIR/.env"
+    set +a
+  fi
+  export CUDA_VISIBLE_DEVICES=""
+  export MAX_UPTIME_SEC="${MAX_UPTIME_SEC:-7200}"
+  export STALL_EXIT_SEC="${STALL_EXIT_SEC:-120}"
+
   # Rotate log if > 2 MiB
   if [[ -f "$LOG_FILE" ]] && [[ $(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0) -gt 2097152 ]]; then
     tail -n 200 "$LOG_FILE" > "$LOG_FILE.tmp" && mv "$LOG_FILE.tmp" "$LOG_FILE"
   fi
-  echo "$(date -u '+%Y-%m-%d %H:%M:%S') [WATCHDOG] Launching tmux_agent.py (recycle every ${MAX_UPTIME_SEC}s)" >> "$LOG_FILE"
+  echo "$(date -u '+%Y-%m-%d %H:%M:%S') [WATCHDOG] Launching tmux_agent.py -> ${RELAY_URL:-unset} (recycle every ${MAX_UPTIME_SEC}s)" >> "$LOG_FILE"
   python3 "$ROOT_DIR/agent/tmux_agent.py" >> "$LOG_FILE" 2>&1
   rc=$?
   echo "$(date -u '+%Y-%m-%d %H:%M:%S') [WATCHDOG] tmux_agent.py exited rc=$rc; restarting in 1s..." >> "$LOG_FILE"
