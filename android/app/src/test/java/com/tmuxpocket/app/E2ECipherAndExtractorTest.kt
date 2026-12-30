@@ -43,6 +43,17 @@ class E2ECipherAndExtractorTest {
     }
 
     @Test
+    fun testV2ZlibCompressionRoundTrip() {
+        val cipher = E2ECipher(GOLDEN_PSK)
+        val largeText = ("⏺ Epoch 12/20 loss=0.1421 acc=0.9850 中文测试\n").repeat(60)
+        val encV1 = cipher.encryptText(largeText, compress = false)
+        val encV2 = cipher.encryptText(largeText, compress = true)
+        assert(encV2.startsWith("v2:"))
+        assert(encV2.length < encV1.length / 4)
+        assertEquals(largeText, cipher.decryptText(encV2))
+    }
+
+    @Test
     fun testExtractLatestReplyThinkTag() {
         val screen = """
             > 帮我分析这个 loss 曲线

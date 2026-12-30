@@ -81,7 +81,28 @@ def test_python_and_js_crypto() -> None:
     js_token = proc.stdout.strip()
     assert js_token.startswith("v1:")
     assert cipher.decrypt_text(js_token) == GOLDEN_PLAINTEXT
-    print("[PASS] Python <-> Web Crypto bidirectional E2E encryption verified.")
+
+    # Verify v2: zlib compression shrinks repetitive terminal output & decrypts in both Python and Web Crypto
+    large_screen = (
+        "\x1b[32m[epoch 12/50]\x1b[0m loss=0.1421 acc=0.9412 lr=3e-5 throughput=182.4 tok/s\n"
+    ) * 40
+    v1_tok = cipher.encrypt_text(large_screen, compress=False)
+    v2_tok = cipher.encrypt_text(large_screen, compress=True)
+    assert v2_tok.startswith("v2:"), f"Expected v2: prefix, got {v2_tok[:12]}"
+    assert len(v2_tok) * 3 < len(v1_tok), f"Expected >3x compression, v1={len(v1_tok)} v2={len(v2_tok)}"
+    assert cipher.decrypt_text(v2_tok) == large_screen
+
+    v2_proc = subprocess.run(
+        ["node", str(ROOT / "tests" / "test_web_crypto_interop.mjs"), "--decrypt-token", v2_tok],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert v2_proc.stdout == large_screen, "Web Crypto failed to decrypt Python v2: zlib token"
+    print(
+        f"[PASS] Python <-> Web Crypto bidirectional E2E v1 & v2(zlib) verified "
+        f"({len(v1_tok)}B -> {len(v2_tok)}B)."
+    )
 
 
 def test_relay_and_agent_integration() -> None:
@@ -149,16 +170,22 @@ def test_relay_and_agent_integration() -> None:
         viewer_online, next_sleep, _ = agent.sync_once()
         assert viewer_online is True and next_sleep == 1.0
 
-        # 5. Phone client polls and decrypts screen capture
+        # 5. Phone client polls with supports_v2=True -> verifies v1/v2 decryption & negotiation
         client_cipher = E2ECipher(GOLDEN_PSK)
         code, poll_data = http_json(
             f"{base_url}/api/client/poll?node_id={node_id}",
-            {"active_session": "0", "extend_viewer": True},
+            {"active_session": "0", "extend_viewer": True, "supports_v2": True},
             token=relay_token,
         )
-        assert code == 200 and poll_data["screen_enc"].startswith("v1:")
+        assert code == 200 and (
+            poll_data["screen_enc"].startswith("v1:") or poll_data["screen_enc"].startswith("v2:")
+        )
         plain_screen = client_cipher.decrypt_text(poll_data["screen_enc"])
         assert isinstance(plain_screen, str) and len(plain_screen) > 0
+
+        # Agent picks up use_v2=True on next sync
+        viewer_online, _, _ = agent.sync_once(force_capture=True)
+        assert viewer_online is True and agent._use_v2 is True
 
         # 6. Switch session to "3" (or test non-existent session friendly message)
         missing_msg = capture_tmux_pane("__nonexistent_tmux_pocket_session__")
@@ -171,7 +198,7 @@ def test_relay_and_agent_integration() -> None:
         )
         assert code == 200 and sess_data["active_session"] == "3"
 
-        # 7. Enqueue an encrypted command and ensure agent drains & decrypts it
+        # 7. Enqueue an encrypted key command and a new_session command (invalid name rejected safely)
         enc_cmd = client_cipher.encrypt_text("Enter")
         code, cmd_resp = http_json(
             f"{base_url}/api/client/command?node_id={node_id}",
@@ -180,7 +207,15 @@ def test_relay_and_agent_integration() -> None:
         )
         assert code == 200 and cmd_resp["queue_length"] == 1
 
-        # Agent sync drains command queue (even if session "3" doesn't exist, must not crash)
+        enc_bad_sess = client_cipher.encrypt_text("bad session name!")
+        code, ns_resp = http_json(
+            f"{base_url}/api/client/command?node_id={node_id}",
+            {"session": "3", "type": "new_session", "payload_enc": enc_bad_sess},
+            token=relay_token,
+        )
+        assert code == 200 and ns_resp["queue_length"] == 2
+
+        # Agent sync drains command queue (must not crash on missing session or invalid new_session name)
         viewer_online, _, _ = agent.sync_once()
         assert viewer_online is True and agent.active_session == "3"
 

@@ -1,9 +1,12 @@
 package com.tmuxpocket.app
 
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.zip.Deflater
+import java.util.zip.Inflater
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -18,7 +21,9 @@ class E2ECipher(
 ) {
     companion object {
         const val VERSION: Byte = 1
+        const val VERSION_ZLIB: Byte = 2
         const val PREFIX = "v1:"
+        const val PREFIX_V2 = "v2:"
         const val PBKDF2_ITERATIONS = 100_000
         const val SALT_LEN = 16
         const val NONCE_LEN = 16
@@ -122,21 +127,65 @@ class E2ECipher(
         return out
     }
 
+    private fun compressZlib(input: ByteArray): ByteArray {
+        val deflater = Deflater(6)
+        deflater.setInput(input)
+        deflater.finish()
+        val out = ByteArrayOutputStream(input.size)
+        val buf = ByteArray(4096)
+        while (!deflater.finished()) {
+            val count = deflater.deflate(buf)
+            if (count > 0) out.write(buf, 0, count)
+        }
+        deflater.end()
+        return out.toByteArray()
+    }
+
+    private fun decompressZlib(input: ByteArray): ByteArray {
+        val inflater = Inflater()
+        inflater.setInput(input)
+        val out = ByteArrayOutputStream(input.size * 3)
+        val buf = ByteArray(4096)
+        try {
+            while (!inflater.finished()) {
+                val count = inflater.inflate(buf)
+                if (count > 0) out.write(buf, 0, count)
+                else if (inflater.needsInput() || inflater.needsDictionary()) break
+            }
+        } finally {
+            inflater.end()
+        }
+        return out.toByteArray()
+    }
+
     fun encryptText(
         text: String,
         salt: ByteArray? = null,
         nonce: ByteArray? = null,
+        compress: Boolean = false,
     ): String {
         val useSalt = salt ?: sendSalt
         val useNonce = nonce ?: ByteArray(NONCE_LEN).also { random.nextBytes(it) }
         require(useSalt.size == SALT_LEN && useNonce.size == NONCE_LEN) { "Invalid salt or nonce length" }
 
-        val plaintext = text.toByteArray(Charsets.UTF_8)
+        val rawPlain = text.toByteArray(Charsets.UTF_8)
+        var ver = VERSION
+        var prefix = PREFIX
+        var payload = rawPlain
+        if (compress && rawPlain.size >= 128) {
+            val zipped = compressZlib(rawPlain)
+            if (zipped.size < rawPlain.size) {
+                ver = VERSION_ZLIB
+                prefix = PREFIX_V2
+                payload = zipped
+            }
+        }
+
         val (encKey, macKey) = deriveKeys(useSalt)
-        val ciphertext = xorKeystream(encKey, useNonce, plaintext)
+        val ciphertext = xorKeystream(encKey, useNonce, payload)
 
         val headerAndCt = ByteArray(1 + SALT_LEN + NONCE_LEN + ciphertext.size)
-        headerAndCt[0] = VERSION
+        headerAndCt[0] = ver
         System.arraycopy(useSalt, 0, headerAndCt, 1, SALT_LEN)
         System.arraycopy(useNonce, 0, headerAndCt, 1 + SALT_LEN, NONCE_LEN)
         System.arraycopy(ciphertext, 0, headerAndCt, 1 + SALT_LEN + NONCE_LEN, ciphertext.size)
@@ -146,15 +195,27 @@ class E2ECipher(
         System.arraycopy(headerAndCt, 0, full, 0, headerAndCt.size)
         System.arraycopy(tag, 0, full, headerAndCt.size, TAG_LEN)
 
-        return PREFIX + Base64.getEncoder().encodeToString(full)
+        return prefix + Base64.getEncoder().encodeToString(full)
     }
 
     fun decryptText(token: String): String {
-        require(token.startsWith(PREFIX)) { "Unsupported ciphertext prefix" }
-        val raw = Base64.getDecoder().decode(token.substring(PREFIX.length))
+        val expectedVer: Byte
+        val b64Part: String
+        when {
+            token.startsWith(PREFIX_V2) -> {
+                expectedVer = VERSION_ZLIB
+                b64Part = token.substring(PREFIX_V2.length)
+            }
+            token.startsWith(PREFIX) -> {
+                expectedVer = VERSION
+                b64Part = token.substring(PREFIX.length)
+            }
+            else -> throw IllegalArgumentException("Unsupported ciphertext prefix")
+        }
+        val raw = Base64.getDecoder().decode(b64Part)
         val minLen = 1 + SALT_LEN + NONCE_LEN + TAG_LEN
         require(raw.size >= minLen) { "Ciphertext too short" }
-        require(raw[0] == VERSION) { "Unsupported E2E version: ${raw[0]}" }
+        require(raw[0] == expectedVer) { "Unsupported E2E version: ${raw[0]}" }
 
         val salt = raw.copyOfRange(1, 1 + SALT_LEN)
         val nonce = raw.copyOfRange(1 + SALT_LEN, 1 + SALT_LEN + NONCE_LEN)
@@ -169,7 +230,8 @@ class E2ECipher(
             throw SecurityException("Authentication failed (invalid PSK or tampered payload)")
         }
 
-        val plaintext = xorKeystream(encKey, nonce, ciphertext)
+        val rawOut = xorKeystream(encKey, nonce, ciphertext)
+        val plaintext = if (expectedVer == VERSION_ZLIB) decompressZlib(rawOut) else rawOut
         return String(plaintext, Charsets.UTF_8)
     }
 }

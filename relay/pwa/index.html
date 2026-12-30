@@ -6,23 +6,82 @@
   <meta name="theme-color" content="#0d1117" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>tmux-pocket v1.6</title>
+  <title>tmux-pocket v2.0</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <style>
     :root {
       --bg: #0d1117;
+      --bg-outer: #090d13;
       --surface: #161b22;
       --surface-2: #21262d;
+      --table-bg: #11161e;
+      --table-head: #1b222c;
       --border: #30363d;
       --text: #e6edf3;
+      --term-text: #d0d7de;
       --text-muted: #8b949e;
+      --gutter: #484f58;
       --accent: #58a6ff;
       --accent-bg: rgba(88, 166, 255, 0.16);
       --green: #3fb950;
       --yellow: #d29922;
       --red: #f85149;
       --term-font-size: 12px;
+    }
+    html[data-theme="matrix"] {
+      --bg: #050a05;
+      --bg-outer: #020502;
+      --surface: #0a140a;
+      --surface-2: #102010;
+      --table-bg: #071007;
+      --table-head: #0e1e0e;
+      --border: #1e4220;
+      --text: #a9f5b0;
+      --term-text: #7ee787;
+      --text-muted: #4b8a50;
+      --gutter: #2c5c30;
+      --accent: #00ff66;
+      --accent-bg: rgba(0, 255, 102, 0.14);
+      --green: #00ff66;
+      --yellow: #d4e157;
+      --red: #ff5252;
+    }
+    html[data-theme="gruvbox"] {
+      --bg: #1d2021;
+      --bg-outer: #141617;
+      --surface: #282828;
+      --surface-2: #32302f;
+      --table-bg: #22201f;
+      --table-head: #3c3836;
+      --border: #504945;
+      --text: #ebdbb2;
+      --term-text: #d5c4a1;
+      --text-muted: #a89984;
+      --gutter: #665c54;
+      --accent: #fabd2f;
+      --accent-bg: rgba(250, 189, 47, 0.16);
+      --green: #b8bb26;
+      --yellow: #fe8019;
+      --red: #fb4934;
+    }
+    html[data-theme="daylight"] {
+      --bg: #ffffff;
+      --bg-outer: #e9edf2;
+      --surface: #f4f6f9;
+      --surface-2: #e6ebf1;
+      --table-bg: #f8fafc;
+      --table-head: #e2e8f0;
+      --border: #b8c2cc;
+      --text: #111827;
+      --term-text: #1f2937;
+      --text-muted: #52606d;
+      --gutter: #9aa5b1;
+      --accent: #0969da;
+      --accent-bg: rgba(9, 105, 218, 0.12);
+      --green: #1a7f37;
+      --yellow: #9a6700;
+      --red: #cf222e;
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -236,12 +295,46 @@
       font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: var(--term-font-size);
       line-height: 1.4;
-      color: #d0d7de;
+      color: var(--term-text);
       user-select: text;
       -webkit-user-select: text;
       -webkit-overflow-scrolling: touch;
     }
     .terminal.nowrap { overflow-x: auto; }
+
+    .search-bar {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .search-bar.open { display: flex; }
+    .search-input {
+      flex: 1;
+      height: 30px;
+      padding: 0 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12.5px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); }
+    .search-count { font-size: 11px; color: var(--text-muted); min-width: 38px; text-align: center; }
+    .search-btn {
+      height: 30px;
+      padding: 0 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .t-line.search-hit { background: rgba(210, 153, 34, 0.22); }
+    .t-line.search-cur { background: rgba(88, 166, 255, 0.30); outline: 1px solid var(--accent); }
 
     .t-line {
       display: flex;
@@ -253,7 +346,7 @@
       flex-shrink: 0;
       padding-right: 6px;
       text-align: right;
-      color: #484f58;
+      color: var(--gutter);
       font-size: 10px;
       line-height: 1.65;
       user-select: none;
@@ -357,7 +450,7 @@
       overflow-x: auto;
       border: 1px solid var(--border);
       border-radius: 0;
-      background: #11161e;
+      background: var(--table-bg);
     }
     .term-table {
       border-collapse: collapse;
@@ -367,15 +460,15 @@
       line-height: 1.35;
     }
     .term-table th, .term-table td {
-      border: 1px solid #262c36;
+      border: 1px solid var(--border);
       padding: 4px 8px;
       text-align: left;
       white-space: nowrap;
       vertical-align: top;
     }
     .term-table th {
-      background: #1b222c;
-      color: #e6edf3;
+      background: var(--table-head);
+      color: var(--text);
       font-weight: 700;
     }
     .term-table tr:nth-child(even) td {
@@ -687,7 +780,7 @@
     /* Desktop / Wide-Screen Adaptation */
     @media (min-width: 820px) {
       :root { --term-font-size: 13.5px; }
-      body { display: flex; justify-content: center; background: #090d13; }
+      body { display: flex; justify-content: center; background: var(--bg-outer); }
       .app {
         width: 100%;
         max-width: 1320px;
@@ -724,12 +817,20 @@
       </button>
       <div class="tabs-area">
         <div class="tabs" id="sessionTabs"></div>
-        <button id="pageBtn" class="page-btn" type="button" title="翻页 0-3 / 4-7">4-7▸</button>
+        <button id="pageBtn" class="page-btn" type="button" title="翻页">4-7▸</button>
+        <button id="newSessBtn" class="page-btn" type="button" title="新建 tmux 会话（如 8~12）">+</button>
       </div>
     </header>
 
     <!-- 2. Terminal View -->
     <main class="term-wrap">
+      <div id="searchBar" class="search-bar">
+        <input id="searchInput" class="search-input" type="text" placeholder="搜索当前会话关键字..." />
+        <span id="searchCount" class="search-count">0/0</span>
+        <button id="searchPrev" class="search-btn" type="button">↑</button>
+        <button id="searchNext" class="search-btn" type="button">↓</button>
+        <button id="searchClose" class="search-btn" type="button">✕</button>
+      </div>
       <div id="errorBanner" class="banner"></div>
       <div id="terminal" class="terminal">点击左上角配置连接链接即可使用。</div>
       <button id="fabBottom" class="fab-bottom" type="button">↓ 回到底部</button>
@@ -761,6 +862,7 @@
     <!-- 3. Quick-Action Pill Bar -->
     <div class="quickbar">
       <button id="btnRefresh" class="pill" type="button">刷新</button>
+      <button id="btnSearch" class="pill" type="button">搜索</button>
       <button id="btnCopyReply" class="pill primary" type="button">复制最新回复</button>
       <button id="btnPhrases" class="pill" type="button">惯用语</button>
       <button id="btnKeys" class="pill" type="button">快捷键</button>
@@ -811,7 +913,7 @@
   <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal">
       <div class="modal-header">
-        <h2 class="modal-title">连接、小标题与惯用语设置 (v1.6)</h2>
+        <h2 class="modal-title">连接、皮肤与惯用语设置 (v2.0)</h2>
         <button id="closeSettings" class="modal-close" type="button">关闭</button>
       </div>
       <div class="field">
@@ -819,8 +921,21 @@
         <input id="cfgQuickLink" type="text" placeholder="粘贴 https://.../#node=...&token=...&psk=..." />
       </div>
       <div class="field">
-        <label for="cfgRelayUrl">Relay URL</label>
+        <label for="cfgRelayUrl">主 Relay URL</label>
         <input id="cfgRelayUrl" type="url" placeholder="https://your-worker.workers.dev" />
+      </div>
+      <div class="field">
+        <label for="cfgBackupRelayUrl">备用 Relay URL（可选，主线路断连 3 次自动切换）</label>
+        <input id="cfgBackupRelayUrl" type="url" placeholder="留空不启用" />
+      </div>
+      <div class="field">
+        <label for="cfgTheme">界面皮肤</label>
+        <select id="cfgTheme">
+          <option value="github-dark">GitHub Dark（经典暗黑）</option>
+          <option value="matrix">Matrix（荧光绿黑客）</option>
+          <option value="gruvbox">Gruvbox（复古暖棕护眼）</option>
+          <option value="daylight">Daylight（户外阳光高对比）</option>
+        </select>
       </div>
       <div class="field">
         <label for="cfgNodeId">Node ID</label>
@@ -871,7 +986,9 @@
     // Interoperable with agent/tmux_agent.py and Android E2ECipher.kt
     // =========================================================================
     const E2E_VERSION = 1;
+    const E2E_VERSION_ZLIB = 2;
     const E2E_PREFIX = "v1:";
+    const E2E_PREFIX_V2 = "v2:";
     const PBKDF2_ITERATIONS = 100000;
     const SALT_LEN = 16;
     const NONCE_LEN = 16;
@@ -988,15 +1105,36 @@
         return E2E_PREFIX + bytesToBase64(full);
       }
 
+      async inflateZlib(bytes) {
+        if (typeof DecompressionStream === "undefined") {
+          throw new Error("当前浏览器不支持 DecompressionStream(deflate)");
+        }
+        const ds = new DecompressionStream("deflate");
+        const writer = ds.writable.getWriter();
+        writer.write(bytes);
+        writer.close();
+        const buf = await new Response(ds.readable).arrayBuffer();
+        return new Uint8Array(buf);
+      }
+
       async decryptText(token) {
-        if (typeof token !== "string" || !token.startsWith(E2E_PREFIX)) {
+        if (typeof token !== "string") throw new Error("无效密文类型");
+        let expectedVer = E2E_VERSION;
+        let b64Part = "";
+        if (token.startsWith(E2E_PREFIX_V2)) {
+          expectedVer = E2E_VERSION_ZLIB;
+          b64Part = token.slice(E2E_PREFIX_V2.length);
+        } else if (token.startsWith(E2E_PREFIX)) {
+          expectedVer = E2E_VERSION;
+          b64Part = token.slice(E2E_PREFIX.length);
+        } else {
           throw new Error("无效密文前缀");
         }
-        const raw = base64ToBytes(token.slice(E2E_PREFIX.length));
+        const raw = base64ToBytes(b64Part);
         if (raw.length < 1 + SALT_LEN + NONCE_LEN + TAG_LEN) {
           throw new Error("密文长度不足");
         }
-        if (raw[0] !== E2E_VERSION) {
+        if (raw[0] !== expectedVer) {
           throw new Error("不支持的加密版本: " + raw[0]);
         }
         const salt = raw.slice(1, 1 + SALT_LEN);
@@ -1010,7 +1148,10 @@
         if (!constantTimeEqual(tag, expectedTag)) {
           throw new Error("E2E 解密校验失败（请检查 E2E_PSK 是否一致）");
         }
-        const pt = await this.xorKeystream(encKey, nonce, ct);
+        let pt = await this.xorKeystream(encKey, nonce, ct);
+        if (expectedVer === E2E_VERSION_ZLIB) {
+          pt = await this.inflateZlib(pt);
+        }
         return textDecoder.decode(pt);
       }
     }
@@ -1319,6 +1460,7 @@
     // 3. App State, Storage, Caching, Selection Lock & UI Logic
     // =========================================================================
     const STORAGE_KEY = "tmux_pocket_config_v1";
+    const DRAFT_KEY = "tmux_pocket_draft_v1";
     const DEFAULT_PHRASES = [
       "继续",
       "总结一下目前进展、排队情况和卡点",
@@ -1336,6 +1478,8 @@
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
         return {
           relayUrl: saved.relayUrl || window.location.origin,
+          backupRelayUrl: saved.backupRelayUrl || "",
+          theme: saved.theme || "github-dark",
           nodeId: saved.nodeId || "default",
           token: saved.token || "",
           psk: saved.psk || "",
@@ -1349,6 +1493,8 @@
       } catch (_) {
         return {
           relayUrl: window.location.origin,
+          backupRelayUrl: "",
+          theme: "github-dark",
           nodeId: "default",
           token: "",
           psk: "",
@@ -1379,6 +1525,11 @@
     let pendingCmdIds = new Set();
     let hasPreloadedAll = false;
     let consecutivePollErrors = 0;
+    let usingBackupRelay = false;
+    let isSending = false;
+    let searchQuery = "";
+    let searchHits = [];
+    let searchCurIdx = -1;
     let lastActivityMs = Date.now();
     let autoStick = true;
     let wrapMode = true;
@@ -1420,6 +1571,10 @@
     function setBanner(msg) {
       elBanner.textContent = msg || "";
       elBanner.classList.toggle("show", Boolean(msg));
+    }
+
+    function applyTheme(name) {
+      document.documentElement.setAttribute("data-theme", name || "github-dark");
     }
 
     function applyFontSize(px) {
@@ -1489,15 +1644,46 @@
 
     elFabBottom.addEventListener("click", scrollToBottom);
 
+    function applySearchHighlights() {
+      const lines = elTerminal.querySelectorAll(".t-line");
+      searchHits = [];
+      const q = (searchQuery || "").trim().toLowerCase();
+      lines.forEach((el) => {
+        el.classList.remove("search-hit", "search-cur");
+        if (q && el.textContent.toLowerCase().includes(q)) {
+          el.classList.add("search-hit");
+          searchHits.push(el);
+        }
+      });
+      if (searchHits.length === 0) {
+        searchCurIdx = -1;
+        document.getElementById("searchCount").textContent = "0/0";
+        return;
+      }
+      if (searchCurIdx < 0 || searchCurIdx >= searchHits.length) searchCurIdx = searchHits.length - 1;
+      const cur = searchHits[searchCurIdx];
+      cur.classList.add("search-cur");
+      document.getElementById("searchCount").textContent = `${searchCurIdx + 1}/${searchHits.length}`;
+    }
+
+    function jumpSearch(delta) {
+      if (searchHits.length === 0) return;
+      searchCurIdx = (searchCurIdx + delta + searchHits.length) % searchHits.length;
+      applySearchHighlights();
+      const cur = searchHits[searchCurIdx];
+      if (cur) cur.scrollIntoView({ block: "center" });
+    }
+
     function renderActiveSession(restoreSavedScroll) {
       if (isUserSelecting()) {
         deferredRender = true;
         return;
       }
       const entry = screenCache.get(activeSession);
-      const shouldStick = !restoreSavedScroll && (autoStick || isNearBottom());
+      const shouldStick = !restoreSavedScroll && !searchQuery && (autoStick || isNearBottom());
       if (entry && entry.text) {
         patchTerminalDom(elTerminal, entry.text);
+        if (searchQuery) applySearchHighlights();
         if (restoreSavedScroll && typeof entry.scrollTop === "number") {
           elTerminal.scrollTop = entry.scrollTop;
           autoStick = isNearBottom();
@@ -1625,7 +1811,9 @@
     }
 
     async function apiFetch(path, body) {
-      const base = (config.relayUrl || window.location.origin).replace(/\/+$/, "");
+      const primary = (config.relayUrl || window.location.origin).replace(/\/+$/, "");
+      const backup = (config.backupRelayUrl || "").replace(/\/+$/, "");
+      const base = (usingBackupRelay && backup) ? backup : primary;
       const url = `${base}${path}?node_id=${encodeURIComponent(config.nodeId || "default")}`;
       const headers = { "Content-Type": "application/json" };
       if (config.token) headers["Authorization"] = `Bearer ${config.token}`;
@@ -1649,6 +1837,7 @@
           extend_viewer: true,
           include_all: requestAll || !hasPreloadedAll,
           force_refresh: forceRefresh,
+          supports_v2: typeof DecompressionStream !== "undefined",
         });
         consecutivePollErrors = 0;
         setBanner("");
@@ -1708,6 +1897,13 @@
                   if (sessionBadges[s] !== nextBadge) {
                     sessionBadges[s] = nextBadge;
                     badgeChanged = true;
+                    if (nextBadge === "error" || nextBadge === "done") {
+                      const label = nextBadge === "error" ? "检测到异常/OOM" : "任务已完赛";
+                      showToast(`Session ${s} ${label}`);
+                      if ("Notification" in window && Notification.permission === "granted") {
+                        try { new Notification(`tmux-pocket · Session ${s}`, { body: label }); } catch (_) {}
+                      }
+                    }
                   }
                 }
               }
@@ -1762,6 +1958,13 @@
         }
       } catch (err) {
         consecutivePollErrors += 1;
+        // Auto-failover to backup relay after 3 consecutive errors
+        if (consecutivePollErrors >= 3 && config.backupRelayUrl) {
+          usingBackupRelay = !usingBackupRelay;
+          consecutivePollErrors = 0;
+          showToast(usingBackupRelay ? "主中继异常，已自动切换备用中继" : "已切回主中继重试");
+          return;
+        }
         // Debounce single transient network hiccups; only mark offline after 3 consecutive failures
         if (consecutivePollErrors >= 3) {
           setBanner(err.message || String(err));
@@ -1828,7 +2031,7 @@
       if (!config.psk || !cipher) {
         openSettings();
         showToast("请先配置连接链接");
-        return;
+        return false;
       }
       try {
         const payloadEnc = await cipher.encryptText(payload);
@@ -1839,10 +2042,14 @@
         });
         if (res && res.id) pendingCmdIds.add(res.id);
         lastActivityMs = Date.now();
-        showToast(type === "text" ? formatPreviewToast("已发送成功", payload) : `已发送按键：${payload}`);
-        setTimeout(() => { pollOnce(false); schedulePoll(); }, 700);
+        if (type === "text") showToast(formatPreviewToast("已发送成功", payload));
+        else if (type === "new_session") showToast(`已请求新建 Session ${payload}`);
+        else showToast(`已发送按键：${payload}`);
+        setTimeout(() => { pollOnce(false, type === "new_session"); schedulePoll(); }, 700);
+        return true;
       } catch (err) {
-        showToast("发送失败: " + (err.message || err));
+        showToast("发送失败（内容已保留）: " + (err.message || err));
+        return false;
       }
     }
 
@@ -1864,6 +2071,53 @@
       document.body.removeChild(ta);
       return ok;
     }
+
+    document.getElementById("newSessBtn").addEventListener("click", async () => {
+      // Suggest next numeric slot (e.g. 8, 9, 10, 11, 12)
+      let nextNum = 0;
+      while (availableSessions.includes(String(nextNum))) nextNum++;
+      const name = prompt("新建 tmux 会话名称（支持数字如 8~12 或字母）：", String(nextNum));
+      if (!name) return;
+      const clean = name.trim();
+      if (!/^[A-Za-z0-9_.-]{1,32}$/.test(clean)) {
+        showToast("会话名仅支持字母、数字、._-（1~32字）");
+        return;
+      }
+      const ok = await sendCommand("new_session", clean);
+      if (ok) {
+        if (!availableSessions.includes(clean)) {
+          availableSessions = [...availableSessions, clean];
+          renderSessionTabs();
+        }
+        setTimeout(() => switchSession(clean), 900);
+      }
+    });
+
+    const elSearchBar = document.getElementById("searchBar");
+    const elSearchInput = document.getElementById("searchInput");
+    function toggleSearch(forceOpen) {
+      const open = forceOpen !== undefined ? forceOpen : !elSearchBar.classList.contains("open");
+      elSearchBar.classList.toggle("open", open);
+      document.getElementById("btnSearch").classList.toggle("active-pill", open);
+      if (open) {
+        elSearchInput.focus();
+        applySearchHighlights();
+      } else {
+        searchQuery = "";
+        elSearchInput.value = "";
+        applySearchHighlights();
+      }
+    }
+    document.getElementById("btnSearch").addEventListener("click", () => toggleSearch());
+    document.getElementById("searchClose").addEventListener("click", () => toggleSearch(false));
+    document.getElementById("searchPrev").addEventListener("click", () => jumpSearch(-1));
+    document.getElementById("searchNext").addEventListener("click", () => jumpSearch(1));
+    elSearchInput.addEventListener("input", (e) => {
+      searchQuery = e.target.value;
+      searchCurIdx = -1;
+      applySearchHighlights();
+      if (searchHits.length > 0) searchHits[searchCurIdx].scrollIntoView({ block: "center" });
+    });
 
     // Event bindings
     document.getElementById("btnRefresh").addEventListener("click", async () => {
@@ -1988,22 +2242,39 @@
       elCmdInput.style.height = "42px";
       elCmdInput.style.height = Math.max(42, Math.min(120, elCmdInput.scrollHeight)) + "px";
     }
-    elCmdInput.addEventListener("input", autoResizeInput);
+    elCmdInput.addEventListener("input", () => {
+      autoResizeInput();
+      try { localStorage.setItem(DRAFT_KEY, elCmdInput.value); } catch (_) {}
+    });
 
     async function handleSendText() {
+      if (isSending) return;
       const text = elCmdInput.value.replace(/\n+$/, "");
       if (!text.trim()) {
         await sendCommand("key", "Enter");
         return;
       }
-      elCmdInput.value = "";
-      autoResizeInput();
-      await sendCommand("text", text);
+      isSending = true;
+      const btn = document.getElementById("sendBtn");
+      btn.textContent = "发送中";
+      btn.disabled = true;
+      try {
+        const ok = await sendCommand("text", text);
+        if (ok) {
+          elCmdInput.value = "";
+          try { localStorage.removeItem(DRAFT_KEY); } catch (_) {}
+          autoResizeInput();
+        }
+      } finally {
+        isSending = false;
+        btn.textContent = "发送";
+        btn.disabled = false;
+      }
     }
 
     document.getElementById("sendBtn").addEventListener("click", handleSendText);
 
-    // Desktop keyboard shortcuts
+    // Desktop keyboard shortcuts (Ctrl+F search, Ctrl+Wheel font zoom, Enter send, Alt+1..8 tab)
     elCmdInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.innerWidth >= 820) {
         e.preventDefault();
@@ -2011,6 +2282,11 @@
       }
     });
     document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        toggleSearch(true);
+        return;
+      }
       if (e.altKey && e.key >= "1" && e.key <= "8") {
         const idx = Number(e.key) - 1;
         if (idx < availableSessions.length) {
@@ -2019,6 +2295,17 @@
         }
       }
     });
+    elTerminal.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const next = Math.max(2, Math.min(24, (Number(config.fontSize) || 12) + (e.deltaY < 0 ? 1 : -1)));
+      if (next !== config.fontSize) {
+        config.fontSize = next;
+        saveConfig(config);
+        applyFontSize(next);
+        showToast(`字号：${next}pt`);
+      }
+    }, { passive: false });
 
     // Settings Modal
     function renderNodeChips() {
@@ -2040,7 +2327,7 @@
     function renderAliasInputs() {
       const grid = document.getElementById("aliasGrid");
       grid.innerHTML = "";
-      availableSessions.slice(0, 8).forEach((s) => {
+      availableSessions.slice(0, 16).forEach((s) => {
         const div = document.createElement("div");
         div.className = "alias-item";
         div.innerHTML = `<span class="alias-key">${escapeHtml(s)}</span><input type="text" data-alias="${escapeHtml(s)}" placeholder="小标题" value="${escapeHtml(config.aliases[s] || "")}" />`;
@@ -2051,6 +2338,8 @@
     function openSettings() {
       document.getElementById("cfgQuickLink").value = "";
       document.getElementById("cfgRelayUrl").value = config.relayUrl || window.location.origin;
+      document.getElementById("cfgBackupRelayUrl").value = config.backupRelayUrl || "";
+      document.getElementById("cfgTheme").value = config.theme || "github-dark";
       document.getElementById("cfgNodeId").value = config.nodeId || "default";
       document.getElementById("cfgToken").value = config.token || "";
       document.getElementById("cfgPsk").value = config.psk || "";
@@ -2094,8 +2383,12 @@
       applyFontSize(v);
     });
 
+    document.getElementById("cfgTheme").addEventListener("change", (e) => applyTheme(e.target.value));
+
     document.getElementById("saveSettings").addEventListener("click", () => {
       const relayUrl = document.getElementById("cfgRelayUrl").value.trim() || window.location.origin;
+      const backupRelayUrl = document.getElementById("cfgBackupRelayUrl").value.trim();
+      const theme = document.getElementById("cfgTheme").value || "github-dark";
       const nodeId = document.getElementById("cfgNodeId").value.trim() || "default";
       const token = document.getElementById("cfgToken").value.trim();
       const psk = document.getElementById("cfgPsk").value.trim();
@@ -2115,11 +2408,13 @@
 
       const recent = [nodeId, ...(config.recentNodes || []).filter((x) => x !== nodeId)].slice(0, 8);
       config = {
-        relayUrl, nodeId, token, psk, pollSec, customRegex, fontSize,
+        relayUrl, backupRelayUrl, theme, nodeId, token, psk, pollSec, customRegex, fontSize,
         recentNodes: recent, aliases,
         phrases: phrases.length ? phrases : [...DEFAULT_PHRASES],
       };
+      usingBackupRelay = false;
       saveConfig(config);
+      applyTheme(theme);
       applyFontSize(fontSize);
       cipher = psk ? new E2ECipher(psk) : null;
       screenCache.clear();
@@ -2161,7 +2456,12 @@
       } catch (_) {}
     }
 
+    applyTheme(config.theme || "github-dark");
     applyFontSize(config.fontSize || 12);
+    try {
+      const savedDraft = localStorage.getItem(DRAFT_KEY);
+      if (savedDraft) { elCmdInput.value = savedDraft; autoResizeInput(); }
+    } catch (_) {}
     renderSessionTabs();
     renderPhrasesDrawer();
     updateHeaderMeta(false, 0);

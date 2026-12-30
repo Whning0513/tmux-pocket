@@ -13,6 +13,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +23,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,15 +36,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,30 +48,36 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -88,20 +92,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-
-private val BgColor = Color(0xFF0D1117)
-private val SurfaceColor = Color(0xFF161B22)
-private val Surface2Color = Color(0xFF21262D)
-private val TableBgColor = Color(0xFF11161E)
-private val TableHeaderBg = Color(0xFF1B222C)
-private val BorderColor = Color(0xFF30363D)
-private val TextPrimary = Color(0xFFE6EDF3)
-private val TextMuted = Color(0xFF8B949E)
-private val GutterColor = Color(0xFF484F58)
-private val AccentBlue = Color(0xFF58A6FF)
-private val OnlineGreen = Color(0xFF3FB950)
-private val StaleYellow = Color(0xFFD29922)
-private val OfflineRed = Color(0xFFF85149)
 
 private data class CachedScreen(
     val text: String,
@@ -119,35 +109,66 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val store = ConfigStore(this)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    background = BgColor,
-                    surface = SurfaceColor,
-                    primary = AccentBlue,
-                    onBackground = TextPrimary,
-                    onSurface = TextPrimary,
-                )
-            ) {
-                TmuxPocketScreen(store = store)
-            }
+            TmuxPocketRoot(store = store)
         }
+    }
+}
+
+@Composable
+private fun TmuxPocketRoot(store: ConfigStore) {
+    var config by remember { mutableStateOf(store.load()) }
+    val palette = remember(config.theme) { themeById(config.theme) }
+    val colorScheme = if (palette.isLight) {
+        lightColorScheme(
+            background = palette.bg,
+            surface = palette.surface,
+            primary = palette.accent,
+            onBackground = palette.textPrimary,
+            onSurface = palette.textPrimary,
+        )
+    } else {
+        darkColorScheme(
+            background = palette.bg,
+            surface = palette.surface,
+            primary = palette.accent,
+            onBackground = palette.textPrimary,
+            onSurface = palette.textPrimary,
+        )
+    }
+    MaterialTheme(colorScheme = colorScheme) {
+        TmuxPocketScreen(
+            store = store,
+            config = config,
+            palette = palette,
+            onConfigUpdated = { updated ->
+                store.save(updated)
+                config = store.load()
+            },
+        )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TmuxPocketScreen(store: ConfigStore) {
+private fun TmuxPocketScreen(
+    store: ConfigStore,
+    config: AppConfig,
+    palette: ThemePalette,
+    onConfigUpdated: (AppConfig) -> Unit,
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    var config by remember { mutableStateOf(store.load()) }
     var availableSessions by remember { mutableStateOf(listOf("0", "1", "2", "3", "4", "5", "6", "7")) }
     var tabPage by remember { mutableIntStateOf(0) }
     var activeSession by remember { mutableStateOf("0") }
     var wrapMode by remember { mutableStateOf(true) }
     var showPhrases by remember { mutableStateOf(false) }
     var showKeysDrawer by remember { mutableStateOf(false) }
+    var showSearchBar by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchCurHit by remember { mutableIntStateOf(-1) }
 
     val screenCache = remember { mutableStateMapOf<String, CachedScreen>() }
     val sessionBadges = remember { mutableStateMapOf<String, String>() }
@@ -157,18 +178,23 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     val pendingCmdIds = remember { mutableSetOf<String>() }
     var hasPreloadedAll by remember { mutableStateOf(false) }
     var consecutivePollErrors by remember { mutableIntStateOf(0) }
+    var usingBackupRelay by remember { mutableStateOf(false) }
     var lastActivityMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var agentOnline by remember { mutableStateOf(false) }
     var agentLagMs by remember { mutableLongStateOf(0L) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
-    var inputText by remember { mutableStateOf("") }
+
+    var inputText by remember { mutableStateOf(store.loadDraft()) }
+    var isSending by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(config.relayUrl.isBlank() || config.psk.isBlank()) }
     var showGpuDialog by remember { mutableStateOf(false) }
     var showNodeSwitcher by remember { mutableStateOf(false) }
+    var showNewSessionDialog by remember { mutableStateOf(false) }
     var editingAliasSession by remember { mutableStateOf<String?>(null) }
     var pendingUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
     var isUpdating by remember { mutableStateOf(false) }
     var lastAppCopiedAt by remember { mutableLongStateOf(0L) }
+    var pinchFontFloat by remember(config.fontSizeSp) { mutableFloatStateOf(config.fontSizeSp.toFloat()) }
 
     LaunchedEffect(Unit) {
         pendingUpdate = UpdateChecker.checkLatest(BuildConfig.VERSION_NAME)
@@ -191,9 +217,14 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     val cipher = remember(config.psk) {
         if (config.psk.isNotBlank()) E2ECipher(config.psk) else null
     }
-    val client = remember(config.relayUrl, config.nodeId, config.token) {
-        if (config.relayUrl.isNotBlank()) {
-            RelayClient(config.relayUrl, config.nodeId, config.token)
+    val effectiveRelayUrl = if (usingBackupRelay && config.backupRelayUrl.isNotBlank()) {
+        config.backupRelayUrl
+    } else {
+        config.relayUrl
+    }
+    val client = remember(effectiveRelayUrl, config.nodeId, config.token) {
+        if (effectiveRelayUrl.isNotBlank()) {
+            RelayClient(effectiveRelayUrl, config.nodeId, config.token)
         } else {
             null
         }
@@ -207,6 +238,19 @@ private fun TmuxPocketScreen(store: ConfigStore) {
         }
 
     val blocks = remember(currentText) { TerminalBlocks.parse(currentText) }
+    val searchHitBlockIndices = remember(blocks, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) emptyList()
+        else blocks.mapIndexedNotNull { idx, b ->
+            val plain = when (b) {
+                is TerminalBlock.Line -> AnsiParser.stripAnsi(b.rawText)
+                is TerminalBlock.Table -> b.rows.flatten().joinToString(" ") { AnsiParser.stripAnsi(it) }
+                is TerminalBlock.Divider -> ""
+            }
+            if (plain.lowercase().contains(q)) idx else null
+        }
+    }
+
     val listState = rememberLazyListState()
     var autoStick by remember { mutableStateOf(true) }
     val isNearBottom by remember {
@@ -231,7 +275,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     }
 
     LaunchedEffect(blocks.size, currentText) {
-        if (autoStick && blocks.isNotEmpty()) {
+        if (autoStick && searchQuery.isBlank() && blocks.isNotEmpty()) {
             listState.scrollToItem(blocks.lastIndex)
         }
     }
@@ -321,10 +365,16 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                     seenTailHashes[s] = h
                                 } else if (prevH != h) {
                                     seenTailHashes[s] = h
-                                    sessionBadges[s] = when (st) {
+                                    val nextBadge = when (st) {
                                         "error" -> "error"
                                         "done" -> "done"
                                         else -> "updated"
+                                    }
+                                    val prevBadge = sessionBadges[s]
+                                    sessionBadges[s] = nextBadge
+                                    if (prevBadge != nextBadge && (nextBadge == "error" || nextBadge == "done")) {
+                                        val label = if (nextBadge == "error") "检测到异常/OOM" else "任务已完赛"
+                                        Toast.makeText(context, "Session $s $label", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
@@ -359,14 +409,18 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             }
         } catch (e: Exception) {
             consecutivePollErrors += 1
-            if (consecutivePollErrors >= 3) {
+            if (consecutivePollErrors >= 3 && config.backupRelayUrl.isNotBlank()) {
+                usingBackupRelay = !usingBackupRelay
+                consecutivePollErrors = 0
+                val msg = if (usingBackupRelay) "主中继异常，已切至备用中继" else "已切回主中继重试"
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            } else if (consecutivePollErrors >= 3) {
                 errorBanner = e.message ?: e.toString()
                 agentOnline = false
             }
         }
     }
 
-    // Lifecycle-aware foreground polling (adaptive 0.8s burst / 3s steady, or fixed interval)
     LaunchedEffect(lifecycleOwner, client, cipher, config.pollSec) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (client != null && cipher != null) {
@@ -384,29 +438,37 @@ private fun TmuxPocketScreen(store: ConfigStore) {
         }
     }
 
-    fun sendCommand(type: String, payload: String) {
+    suspend fun sendCommandSuspending(type: String, payload: String): Boolean {
         val c = client
         val e2e = cipher
         if (c == null || e2e == null) {
             showSettings = true
             Toast.makeText(context, "请先配置连接链接", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
-        scope.launch {
-            try {
-                val enc = withContext(Dispatchers.Default) { e2e.encryptText(payload) }
-                val res = c.sendCommand(activeSession, type, enc)
-                val cmdId = res.optString("id", "")
-                if (cmdId.isNotEmpty()) pendingCmdIds.add(cmdId)
-                lastActivityMs = System.currentTimeMillis()
-                val msg = if (type == "text") formatPreviewToast("已发送成功", payload) else "已发送按键：$payload"
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                delay(700L)
-                pollOnce(requestAll = false)
-            } catch (e: Exception) {
-                Toast.makeText(context, "发送失败: ${e.message}", Toast.LENGTH_SHORT).show()
+        return try {
+            val enc = withContext(Dispatchers.Default) { e2e.encryptText(payload) }
+            val res = c.sendCommand(activeSession, type, enc)
+            val cmdId = res.optString("id", "")
+            if (cmdId.isNotEmpty()) pendingCmdIds.add(cmdId)
+            lastActivityMs = System.currentTimeMillis()
+            val msg = when (type) {
+                "text" -> formatPreviewToast("已发送成功", payload)
+                "new_session" -> "已请求新建 Session $payload"
+                else -> "已发送按键：$payload"
             }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            delay(700L)
+            pollOnce(requestAll = false, forceRefresh = type == "new_session")
+            true
+        } catch (e: Exception) {
+            Toast.makeText(context, "发送失败（内容已保留）: ${e.message}", Toast.LENGTH_SHORT).show()
+            false
         }
+    }
+
+    fun sendCommand(type: String, payload: String) {
+        scope.launch { sendCommandSuspending(type, payload) }
     }
 
     fun switchSession(target: String) {
@@ -442,55 +504,51 @@ private fun TmuxPocketScreen(store: ConfigStore) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgColor)
+            .background(palette.bg)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
     ) {
-        // 1. Top Bar (Node status + Paged 8-slot Tabs with persistent subtitles)
+        // 1. Top Bar (strictly uniform 44.dp square blocks)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceColor)
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+                .background(palette.surface)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Surface(
                 modifier = Modifier
-                    .weight(0.26f)
+                    .weight(0.24f)
                     .height(44.dp)
                     .clickable {
                         if (config.psk.isBlank() || config.relayUrl.isBlank()) showSettings = true
                         else showNodeSwitcher = true
                     },
                 shape = RectangleShape,
-                color = Surface2Color,
-                border = BorderStroke(1.dp, BorderColor)
+                color = palette.surface2,
+                border = BorderStroke(1.dp, palette.border)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 7.dp),
+                        .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     val dotColor = when {
-                        config.psk.isBlank() || config.relayUrl.isBlank() -> TextMuted
-                        agentOnline && agentLagMs < 12000L -> OnlineGreen
-                        agentOnline -> StaleYellow
-                        else -> OfflineRed
+                        config.psk.isBlank() || config.relayUrl.isBlank() -> palette.textMuted
+                        agentOnline && agentLagMs < 12000L -> palette.green
+                        agentOnline -> palette.yellow
+                        else -> palette.red
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(dotColor)
-                    )
+                    Box(modifier = Modifier.size(7.dp).background(dotColor))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = config.nodeId.ifBlank { "未配置" },
-                            color = TextPrimary,
-                            fontSize = 11.5.sp,
+                            color = palette.textPrimary,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -501,30 +559,30 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                             agentLagMs < 1000L -> "${agentLagMs.coerceAtLeast(1)}ms"
                             else -> String.format("%.1fs", agentLagMs / 1000.0)
                         }
-                        Text(text = lagText, color = TextMuted, fontSize = 9.5.sp, maxLines = 1)
+                        Text(text = lagText, color = palette.textMuted, fontSize = 9.sp, maxLines = 1)
                     }
                 }
             }
 
-            // Top-left GPUINFO button
+            // Top-left GPUINFO block
             Surface(
                 modifier = Modifier
                     .height(44.dp)
                     .clickable { showGpuDialog = true },
                 shape = RectangleShape,
-                color = Surface2Color,
-                border = BorderStroke(1.dp, BorderColor)
+                color = palette.surface2,
+                border = BorderStroke(1.dp, palette.border)
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 6.dp),
+                    modifier = Modifier.padding(horizontal = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
                         text = "GPUINFO",
-                        color = AccentBlue,
+                        color = palette.accent,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
                         lineHeight = 11.sp
                     )
@@ -537,9 +595,9 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                     }
                     Text(
                         text = gpuSummary,
-                        color = TextPrimary,
+                        color = palette.textPrimary,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         lineHeight = 11.sp
                     )
@@ -551,7 +609,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             val pageSlice = availableSessions.drop(safePage * 4).take(4)
 
             Row(
-                modifier = Modifier.weight(0.52f),
+                modifier = Modifier.weight(0.50f),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 pageSlice.forEach { sess ->
@@ -567,21 +625,21 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 onLongClick = { editingAliasSession = sess }
                             ),
                         shape = RectangleShape,
-                        color = if (active) AccentBlue.copy(alpha = 0.16f) else Surface2Color,
-                        border = BorderStroke(1.dp, if (active) AccentBlue else BorderColor)
+                        color = if (active) palette.accent.copy(alpha = 0.16f) else palette.surface2,
+                        border = BorderStroke(1.dp, if (active) palette.accent else palette.border)
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 3.dp),
+                                    .padding(horizontal = 2.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
                                     text = sess,
-                                    color = if (active) AccentBlue else TextMuted,
-                                    fontSize = 14.sp,
+                                    color = if (active) palette.accent else palette.textMuted,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     lineHeight = 15.sp
@@ -589,19 +647,19 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 if (alias.isNotEmpty()) {
                                     Text(
                                         text = alias,
-                                        color = if (active) Color(0xFFA5D6FF) else TextMuted,
-                                        fontSize = 9.sp,
+                                        color = if (active) palette.accent else palette.textMuted,
+                                        fontSize = 8.5.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        lineHeight = 11.sp
+                                        lineHeight = 10.sp
                                     )
                                 }
                             }
                             if (badge != null) {
                                 val bColor = when (badge) {
-                                    "error" -> OfflineRed
-                                    "done" -> OnlineGreen
-                                    else -> AccentBlue
+                                    "error" -> palette.red
+                                    "done" -> palette.green
+                                    else -> palette.accent
                                 }
                                 Box(
                                     modifier = Modifier
@@ -625,59 +683,173 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                         .height(44.dp)
                         .clickable { tabPage = nextPage },
                     shape = RectangleShape,
-                    color = Surface2Color,
-                    border = BorderStroke(1.dp, BorderColor)
+                    color = palette.surface2,
+                    border = BorderStroke(1.dp, palette.border)
                 ) {
                     Box(
-                        modifier = Modifier.padding(horizontal = 7.dp),
+                        modifier = Modifier.padding(horizontal = 5.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "${availableSessions[nStart]}-${availableSessions[nEnd]}▸",
-                            color = TextPrimary,
-                            fontSize = 11.sp,
+                            color = palette.textPrimary,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
+
+            // "+" New tmux session button (supports 8..12 or custom names)
+            Surface(
+                modifier = Modifier
+                    .height(44.dp)
+                    .width(30.dp)
+                    .clickable { showNewSessionDialog = true },
+                shape = RectangleShape,
+                color = palette.surface2,
+                border = BorderStroke(1.dp, palette.border)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("+", color = palette.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
-        HorizontalDivider(color = BorderColor)
+        HorizontalDivider(color = palette.border)
+
+        // Search Bar
+        if (showSearchBar) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surface)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(32.dp),
+                    shape = RectangleShape,
+                    color = palette.bg,
+                    border = BorderStroke(1.dp, palette.border)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text("搜索当前会话关键字...", color = palette.textMuted, fontSize = 12.sp)
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = {
+                                searchQuery = it
+                                searchCurHit = if (it.isBlank()) -1 else 0
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(color = palette.textPrimary, fontSize = 12.5.sp),
+                            cursorBrush = SolidColor(palette.accent),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                val hitLabel = if (searchHitBlockIndices.isEmpty()) "0/0" else "${(searchCurHit.coerceIn(0, searchHitBlockIndices.lastIndex)) + 1}/${searchHitBlockIndices.size}"
+                Text(hitLabel, color = palette.textMuted, fontSize = 11.sp, modifier = Modifier.width(34.dp), textAlign = TextAlign.Center)
+                QuickPill(label = "↑", palette = palette) {
+                    if (searchHitBlockIndices.isNotEmpty()) {
+                        searchCurHit = (searchCurHit - 1 + searchHitBlockIndices.size) % searchHitBlockIndices.size
+                        autoStick = false
+                        scope.launch { listState.animateScrollToItem(searchHitBlockIndices[searchCurHit]) }
+                    }
+                }
+                QuickPill(label = "↓", palette = palette) {
+                    if (searchHitBlockIndices.isNotEmpty()) {
+                        searchCurHit = (searchCurHit + 1) % searchHitBlockIndices.size
+                        autoStick = false
+                        scope.launch { listState.animateScrollToItem(searchHitBlockIndices[searchCurHit]) }
+                    }
+                }
+                QuickPill(label = "✕", palette = palette) {
+                    showSearchBar = false
+                    searchQuery = ""
+                    searchCurHit = -1
+                }
+            }
+            HorizontalDivider(color = palette.border)
+        }
 
         if (!errorBanner.isNullOrBlank()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(OfflineRed.copy(alpha = 0.16f))
+                    .background(palette.red.copy(alpha = 0.16f))
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text(text = errorBanner!!, color = Color(0xFFFFA198), fontSize = 12.sp)
+                Text(text = errorBanner!!, color = palette.red, fontSize = 12.sp)
             }
         }
 
-        // 2. Terminal View (Structured Tables + Clickable Line-Number Gutter)
+        // 2. Terminal View (Structured Tables + Native Dividers + Gutter Copy + Pinch-to-Zoom)
+        val latestConfig by rememberUpdatedState(config)
+        val latestOnConfigUpdated by rememberUpdatedState(onConfigUpdated)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(BgColor)
+                .background(palette.bg)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val pressedCount = event.changes.count { it.pressed }
+                            if (pressedCount >= 2) {
+                                val zoom = event.calculateZoom()
+                                if (zoom != 1f && zoom.isFinite()) {
+                                    event.changes.forEach { it.consume() }
+                                    val next = (pinchFontFloat * zoom).coerceIn(2f, 24f)
+                                    pinchFontFloat = next
+                                    val nextInt = next.toInt().coerceIn(2, 24)
+                                    val curCfg = latestConfig
+                                    if (nextInt != curCfg.fontSizeSp) {
+                                        latestOnConfigUpdated(curCfg.copy(fontSizeSp = nextInt))
+                                    }
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
         ) {
+            val activeHitBlockIdx = if (searchHitBlockIndices.isNotEmpty() && searchCurHit in searchHitBlockIndices.indices) {
+                searchHitBlockIndices[searchCurHit]
+            } else -1
+            val hitSet = remember(searchHitBlockIndices) { searchHitBlockIndices.toHashSet() }
+
             SelectionContainer {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 36.dp)
                 ) {
-                    items(
+                    itemsIndexed(
                         items = blocks,
-                        key = { b ->
+                        key = { _, b ->
                             when (b) {
                                 is TerminalBlock.Line -> "L_${b.lineIndex}"
                                 is TerminalBlock.Divider -> "D_${b.lineIndex}"
                                 is TerminalBlock.Table -> "T_${b.startLineIndex}"
                             }
                         }
-                    ) { block ->
+                    ) { blockIdx, block ->
+                        val rowHighlight = when {
+                            blockIdx == activeHitBlockIdx -> palette.accent.copy(alpha = 0.28f)
+                            blockIdx in hitSet -> palette.yellow.copy(alpha = 0.20f)
+                            else -> Color.Transparent
+                        }
                         when (block) {
                             is TerminalBlock.Divider -> {
                                 Row(
@@ -688,7 +860,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 ) {
                                     Text(
                                         text = "${block.lineIndex + 1}",
-                                        color = GutterColor,
+                                        color = palette.gutter,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 10.sp,
                                         textAlign = TextAlign.End,
@@ -700,23 +872,21 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                             }
                                             .padding(end = 6.dp)
                                     )
-                                    HorizontalDivider(
-                                        modifier = Modifier.weight(1f),
-                                        thickness = 1.dp,
-                                        color = BorderColor
-                                    )
+                                    HorizontalDivider(modifier = Modifier.weight(1f), thickness = 1.dp, color = palette.border)
                                 }
                             }
 
                             is TerminalBlock.Line -> {
                                 val colored = remember(block.rawText) { AnsiParser.parse(block.rawText) }
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(rowHighlight),
                                     verticalAlignment = Alignment.Top
                                 ) {
                                     Text(
                                         text = "${block.lineIndex + 1}",
-                                        color = GutterColor,
+                                        color = palette.gutter,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 10.sp,
                                         textAlign = TextAlign.End,
@@ -735,7 +905,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                     val hScroll = rememberScrollState()
                                     Text(
                                         text = colored,
-                                        color = Color(0xFFD0D7DE),
+                                        color = palette.termText,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = config.fontSizeSp.sp,
                                         lineHeight = (config.fontSizeSp * 1.4f).sp,
@@ -750,7 +920,8 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                             is TerminalBlock.Table -> {
                                 StructuredTableBlock(
                                     block = block,
-                                    fontSizeSp = (config.fontSizeSp - 0.5f).coerceAtLeast(10f),
+                                    palette = palette,
+                                    fontSizeSp = (config.fontSizeSp - 0.5f).coerceAtLeast(2f),
                                 )
                             }
                         }
@@ -770,13 +941,13 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                             }
                         },
                     shape = RectangleShape,
-                    color = SurfaceColor.copy(alpha = 0.95f),
-                    border = BorderStroke(1.dp, AccentBlue),
+                    color = palette.surface.copy(alpha = 0.95f),
+                    border = BorderStroke(1.dp, palette.accent),
                     shadowElevation = 6.dp
                 ) {
                     Text(
                         text = "↓ 回到底部",
-                        color = AccentBlue,
+                        color = palette.accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
@@ -787,12 +958,12 @@ private fun TmuxPocketScreen(store: ConfigStore) {
 
         // Phrases Drawer
         if (showPhrases) {
-            HorizontalDivider(color = BorderColor)
+            HorizontalDivider(color = palette.border)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 220.dp)
-                    .background(Color(0xFF12171F))
+                    .background(palette.surface)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -814,12 +985,12 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                     sendCommand("text", phrase)
                                 },
                             shape = RectangleShape,
-                            color = Surface2Color,
-                            border = BorderStroke(1.dp, BorderColor)
+                            color = palette.surface2,
+                            border = BorderStroke(1.dp, palette.border)
                         ) {
                             Text(
                                 text = phrase,
-                                color = TextPrimary,
+                                color = palette.textPrimary,
                                 fontSize = 12.5.sp,
                                 lineHeight = 16.sp,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
@@ -830,17 +1001,15 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 .fillMaxHeight()
                                 .clickable {
                                     inputText = phrase
+                                    store.saveDraft(phrase)
                                     showPhrases = false
                                 },
                             shape = RectangleShape,
-                            color = SurfaceColor,
-                            border = BorderStroke(1.dp, BorderColor)
+                            color = palette.bg,
+                            border = BorderStroke(1.dp, palette.border)
                         ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(text = "填入", color = AccentBlue, fontSize = 11.sp)
+                            Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                Text(text = "填入", color = palette.accent, fontSize = 11.sp)
                             }
                         }
                     }
@@ -850,7 +1019,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
 
         // Extended Keys Drawer
         if (showKeysDrawer) {
-            HorizontalDivider(color = BorderColor)
+            HorizontalDivider(color = palette.border)
             val extKeys = listOf(
                 listOf("Alt+M" to "M-m", "Shift+Tab" to "BTab", "Tab" to "Tab", "Ctrl+O" to "C-o"),
                 listOf("Ctrl+U" to "C-u", "Ctrl+L" to "C-l", "Ctrl+D" to "C-d", "Ctrl+Z" to "C-z"),
@@ -860,15 +1029,12 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF12171F))
+                    .background(palette.surface)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 extKeys.forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         rowItems.forEach { (label, keyCode) ->
                             Surface(
                                 modifier = Modifier
@@ -876,13 +1042,13 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                     .height(34.dp)
                                     .clickable { sendCommand("key", keyCode) },
                                 shape = RectangleShape,
-                                color = Surface2Color,
-                                border = BorderStroke(1.dp, BorderColor)
+                                color = palette.surface2,
+                                border = BorderStroke(1.dp, palette.border)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = label,
-                                        color = TextPrimary,
+                                        color = palette.textPrimary,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -896,19 +1062,19 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             }
         }
 
-        HorizontalDivider(color = BorderColor)
+        HorizontalDivider(color = palette.border)
 
-        // 3. One-Hand Quick-Action Pill Bar
+        // 3. One-Hand Quick-Action Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceColor)
+                .background(palette.surface)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            QuickPill(label = "刷新") {
+            QuickPill(label = "刷新", palette = palette) {
                 Toast.makeText(context, "正在刷新画面...", Toast.LENGTH_SHORT).show()
                 scope.launch {
                     pollOnce(requestAll = false, forceRefresh = true)
@@ -917,69 +1083,76 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 }
             }
             QuickPill(
+                label = "搜索",
+                palette = palette,
+                textColor = if (showSearchBar) palette.yellow else palette.textPrimary,
+                bgColor = if (showSearchBar) palette.yellow.copy(alpha = 0.16f) else palette.surface2,
+                borderColor = if (showSearchBar) palette.yellow else palette.border,
+            ) {
+                showSearchBar = !showSearchBar
+                if (!showSearchBar) { searchQuery = ""; searchCurHit = -1 }
+            }
+            QuickPill(
                 label = "复制最新回复",
-                textColor = AccentBlue,
-                bgColor = AccentBlue.copy(alpha = 0.16f),
-                borderColor = AccentBlue,
+                palette = palette,
+                textColor = palette.accent,
+                bgColor = palette.accent.copy(alpha = 0.16f),
+                borderColor = palette.accent,
             ) {
                 val reply = ReplyExtractor.extractLatestReply(currentText, config.customRegex)
-                if (reply.isEmpty()) {
-                    Toast.makeText(context, "当前画面无可提取的回复内容", Toast.LENGTH_SHORT).show()
-                } else {
-                    copyText(reply)
-                }
+                if (reply.isEmpty()) Toast.makeText(context, "当前画面无可提取的回复内容", Toast.LENGTH_SHORT).show()
+                else copyText(reply)
             }
             QuickPill(
                 label = "惯用语",
-                textColor = if (showPhrases) Color(0xFFE3B341) else TextPrimary,
-                bgColor = if (showPhrases) StaleYellow.copy(alpha = 0.18f) else Surface2Color,
-                borderColor = if (showPhrases) StaleYellow else BorderColor,
+                palette = palette,
+                textColor = if (showPhrases) palette.yellow else palette.textPrimary,
+                bgColor = if (showPhrases) palette.yellow.copy(alpha = 0.16f) else palette.surface2,
+                borderColor = if (showPhrases) palette.yellow else palette.border,
             ) {
                 showKeysDrawer = false
                 showPhrases = !showPhrases
             }
             QuickPill(
                 label = "快捷键",
-                textColor = if (showKeysDrawer) Color(0xFFE3B341) else TextPrimary,
-                bgColor = if (showKeysDrawer) StaleYellow.copy(alpha = 0.18f) else Surface2Color,
-                borderColor = if (showKeysDrawer) StaleYellow else BorderColor,
+                palette = palette,
+                textColor = if (showKeysDrawer) palette.yellow else palette.textPrimary,
+                bgColor = if (showKeysDrawer) palette.yellow.copy(alpha = 0.16f) else palette.surface2,
+                borderColor = if (showKeysDrawer) palette.yellow else palette.border,
             ) {
                 showPhrases = false
                 showKeysDrawer = !showKeysDrawer
             }
-
-            QuickPill(label = if (wrapMode) "横滑看表" else "自动折行") { wrapMode = !wrapMode }
-
+            QuickPill(label = if (wrapMode) "横滑看表" else "自动折行", palette = palette) { wrapMode = !wrapMode }
             QuickPill(
                 label = "y + 回车",
-                textColor = OnlineGreen,
-                bgColor = OnlineGreen.copy(alpha = 0.16f),
-                borderColor = OnlineGreen.copy(alpha = 0.6f),
+                palette = palette,
+                textColor = palette.green,
+                bgColor = palette.green.copy(alpha = 0.16f),
+                borderColor = palette.green.copy(alpha = 0.6f),
             ) { sendCommand("key", "y_enter") }
-
-            QuickPill(label = "Alt+M") { sendCommand("key", "M-m") }
-            QuickPill(label = "Shift+Tab") { sendCommand("key", "BTab") }
-
+            QuickPill(label = "Alt+M", palette = palette) { sendCommand("key", "M-m") }
+            QuickPill(label = "Shift+Tab", palette = palette) { sendCommand("key", "BTab") }
             QuickPill(
                 label = "Ctrl+C",
-                textColor = Color(0xFFFF7B72),
-                bgColor = OfflineRed.copy(alpha = 0.14f),
-                borderColor = OfflineRed.copy(alpha = 0.55f),
+                palette = palette,
+                textColor = palette.red,
+                bgColor = palette.red.copy(alpha = 0.14f),
+                borderColor = palette.red.copy(alpha = 0.55f),
             ) { sendCommand("key", "C-c") }
-
-            QuickPill(label = "Esc") { sendCommand("key", "Escape") }
-            QuickPill(label = "回车") { sendCommand("key", "Enter") }
-            QuickPill(label = "↑") { sendCommand("key", "Up") }
-            QuickPill(label = "↓") { sendCommand("key", "Down") }
+            QuickPill(label = "Esc", palette = palette) { sendCommand("key", "Escape") }
+            QuickPill(label = "回车", palette = palette) { sendCommand("key", "Enter") }
+            QuickPill(label = "↑", palette = palette) { sendCommand("key", "Up") }
+            QuickPill(label = "↓", palette = palette) { sendCommand("key", "Down") }
         }
 
-        HorizontalDivider(color = BorderColor)
+        HorizontalDivider(color = palette.border)
 
-        // 4. Bottom Input Area (strictly equal 44.dp height between input box and send button)
+        // 4. Bottom Input Area (equal 44.dp height + draft persistence + confirmed clear)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceColor)
+                .background(palette.surface)
                 .padding(horizontal = 8.dp, vertical = 7.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -989,8 +1162,8 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                     .weight(1f)
                     .heightIn(min = 44.dp, max = 120.dp),
                 shape = RectangleShape,
-                color = BgColor,
-                border = BorderStroke(1.dp, BorderColor)
+                color = palette.bg,
+                border = BorderStroke(1.dp, palette.border)
             ) {
                 Box(
                     modifier = Modifier
@@ -999,14 +1172,17 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (inputText.isEmpty()) {
-                        Text("输入指令或语音转文字...", color = TextMuted, fontSize = 14.sp)
+                        Text("输入指令或语音转文字（自动防丢草稿）...", color = palette.textMuted, fontSize = 13.5.sp)
                     }
                     BasicTextField(
                         value = inputText,
-                        onValueChange = { inputText = it },
+                        onValueChange = {
+                            inputText = it
+                            store.saveDraft(it)
+                        },
                         modifier = Modifier.fillMaxWidth(),
-                        textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp, lineHeight = 20.sp),
-                        cursorBrush = SolidColor(AccentBlue),
+                        textStyle = TextStyle(color = palette.textPrimary, fontSize = 14.sp, lineHeight = 20.sp),
+                        cursorBrush = SolidColor(palette.accent),
                         maxLines = 4,
                     )
                 }
@@ -1014,37 +1190,108 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             Surface(
                 modifier = Modifier
                     .height(44.dp)
-                    .clickable {
+                    .clickable(enabled = !isSending) {
                         val trimmed = inputText.trimEnd('\n', '\r')
                         if (trimmed.isBlank()) {
                             sendCommand("key", "Enter")
                         } else {
-                            inputText = ""
-                            sendCommand("text", trimmed)
+                            scope.launch {
+                                isSending = true
+                                try {
+                                    val ok = sendCommandSuspending("text", trimmed)
+                                    if (ok) {
+                                        inputText = ""
+                                        store.saveDraft("")
+                                    }
+                                } finally {
+                                    isSending = false
+                                }
+                            }
                         }
                     },
                 shape = RectangleShape,
-                color = AccentBlue,
-                border = BorderStroke(1.dp, AccentBlue)
+                color = if (isSending) palette.surface2 else palette.accent,
+                border = BorderStroke(1.dp, palette.accent)
             ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("发送", color = BgColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Box(modifier = Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (isSending) "发送中" else "发送",
+                        color = if (isSending) palette.accent else palette.bg,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
                 }
             }
         }
     }
 
-    // Long-press Tab Alias Editor Dialog
+    // New Session Dialog (supports 8..12 or custom names)
+    if (showNewSessionDialog) {
+        val suggested = remember(availableSessions) {
+            var n = 0
+            while (availableSessions.contains(n.toString())) n++
+            n.toString()
+        }
+        var newName by remember(suggested) { mutableStateOf(suggested) }
+        AlertDialog(
+            shape = RectangleShape,
+            onDismissRequest = { showNewSessionDialog = false },
+            containerColor = palette.surface,
+            title = { Text("新建 tmux 会话", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("默认推荐下一个空编号（支持 8~12 或字母）：", color = palette.textMuted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("8", "9", "10", "11", "12").filter { it !in availableSessions }.take(4).forEach { slot ->
+                            QuickPill(label = slot, palette = palette) { newName = slot }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    shape = RectangleShape,
+                    onClick = {
+                        val clean = newName.trim()
+                        if (!Regex("^[A-Za-z0-9_.-]{1,32}$").matches(clean)) {
+                            Toast.makeText(context, "仅支持字母、数字、._-（1~32字）", Toast.LENGTH_SHORT).show()
+                        } else {
+                            showNewSessionDialog = false
+                            scope.launch {
+                                val ok = sendCommandSuspending("new_session", clean)
+                                if (ok) {
+                                    if (clean !in availableSessions) {
+                                        availableSessions = availableSessions + clean
+                                    }
+                                    delay(700L)
+                                    switchSession(clean)
+                                }
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.bg)
+                ) { Text("创建并切换", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewSessionDialog = false }) { Text("取消", color = palette.textMuted) }
+            }
+        )
+    }
+
+    // Long-press Tab Alias Dialog
     editingAliasSession?.let { sess ->
         var aliasText by remember(sess) { mutableStateOf(config.aliases[sess].orEmpty()) }
         AlertDialog(
-        shape = RectangleShape,
+            shape = RectangleShape,
             onDismissRequest = { editingAliasSession = null },
-            containerColor = SurfaceColor,
-            title = { Text("设置 Session $sess 恒常小标题", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            containerColor = palette.surface,
+            title = { Text("设置 Session $sess 恒常小标题", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = aliasText,
@@ -1056,110 +1303,76 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             },
             confirmButton = {
                 Button(
+                    shape = RectangleShape,
                     onClick = {
                         val updatedMap = config.aliases.toMutableMap()
                         val trimmed = aliasText.trim()
                         if (trimmed.isEmpty()) updatedMap.remove(sess) else updatedMap[sess] = trimmed
-                        store.save(config.copy(aliases = updatedMap))
-                        config = store.load()
+                        onConfigUpdated(config.copy(aliases = updatedMap))
                         editingAliasSession = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgColor)
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.bg)
                 ) { Text("保存", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { editingAliasSession = null }) {
-                    Text("取消", color = TextMuted)
-                }
+                TextButton(onClick = { editingAliasSession = null }) { Text("取消", color = palette.textMuted) }
             }
         )
     }
 
+    // GPU Dialog
     if (showGpuDialog) {
         AlertDialog(
-        shape = RectangleShape,
+            shape = RectangleShape,
             onDismissRequest = { showGpuDialog = false },
-            containerColor = SurfaceColor,
-            title = { Text("GPU 实时监控", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            containerColor = palette.surface,
+            title = { Text("GPU 实时监控", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (latestGpus.isEmpty()) {
-                        Text("暂无 GPU 数据（等待节点上报或无 NVIDIA GPU）", color = TextMuted, fontSize = 13.sp)
+                        Text("暂无 GPU 数据（等待节点上报或无 NVIDIA GPU）", color = palette.textMuted, fontSize = 13.sp)
                     } else {
                         latestGpus.forEach { g ->
                             val pct = if (g.memTotal > 0) (g.memUsed * 100 / g.memTotal).coerceIn(0, 100) else 0
                             val barColor = when {
-                                pct >= 90 -> OfflineRed
-                                pct >= 60 -> StaleYellow
-                                else -> AccentBlue
+                                pct >= 90 -> palette.red
+                                pct >= 60 -> palette.yellow
+                                else -> palette.accent
                             }
                             Surface(
                                 shape = RectangleShape,
-                                color = BgColor,
-                                border = BorderStroke(1.dp, BorderColor),
+                                color = palette.bg,
+                                border = BorderStroke(1.dp, palette.border),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("GPU ${g.index} · ${g.name}", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                        Text("${g.util}% · ${g.temp}°C", color = TextMuted, fontSize = 11.sp)
+                                        Text("GPU ${g.index} · ${g.name}", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                        Text("${g.util}% · ${g.temp}°C", color = palette.textMuted, fontSize = 11.sp)
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(7.dp)
-                                            .clip(RectangleShape)
-                                            .background(Surface2Color)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(pct / 100f)
-                                                .height(7.dp)
-                                                .background(barColor)
-                                        )
+                                    Box(modifier = Modifier.fillMaxWidth().height(7.dp).background(palette.surface2)) {
+                                        Box(modifier = Modifier.fillMaxWidth(pct / 100f).height(7.dp).background(barColor))
                                     }
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("显存 ${g.memUsed} / ${g.memTotal} MiB", color = TextMuted, fontSize = 11.sp)
-                                        Text("$pct%", color = TextMuted, fontSize = 11.sp)
+                                        Text("显存 ${g.memUsed} / ${g.memTotal} MiB", color = palette.textMuted, fontSize = 11.sp)
+                                        Text("$pct%", color = palette.textMuted, fontSize = 11.sp)
                                     }
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         if (g.owners.isEmpty()) {
-                                            Surface(
-                                                shape = RectangleShape,
-                                                color = SurfaceColor,
-                                                border = BorderStroke(1.dp, OnlineGreen)
-                                            ) {
-                                                Text(
-                                                    text = "空闲",
-                                                    color = OnlineGreen,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.sp,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
+                                            Surface(shape = RectangleShape, color = palette.surface, border = BorderStroke(1.dp, palette.green)) {
+                                                Text("空闲", color = palette.green, fontFamily = FontFamily.Monospace, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                             }
                                         } else {
                                             g.owners.forEach { o ->
                                                 val gb = String.format("%.1fG", o.memMib / 1024.0)
-                                                Surface(
-                                                    shape = RectangleShape,
-                                                    color = SurfaceColor,
-                                                    border = BorderStroke(1.dp, BorderColor)
-                                                ) {
-                                                    Text(
-                                                        text = "${o.user} $gb",
-                                                        color = TextPrimary,
-                                                        fontFamily = FontFamily.Monospace,
-                                                        fontSize = 10.sp,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                    )
+                                                Surface(shape = RectangleShape, color = palette.surface, border = BorderStroke(1.dp, palette.border)) {
+                                                    Text("${o.user} $gb", color = palette.textPrimary, fontFamily = FontFamily.Monospace, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                                 }
                                             }
                                         }
@@ -1170,29 +1383,26 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showGpuDialog = false }) { Text("关闭", color = AccentBlue) }
-            }
+            confirmButton = { TextButton(onClick = { showGpuDialog = false }) { Text("关闭", color = palette.accent) } }
         )
     }
 
+    // Multi-Node Switcher Dialog
     if (showNodeSwitcher) {
         val mergedNodes = remember(knownNodes, config.recentNodes, config.nodeId) {
             val map = LinkedHashMap<String, NodeSummary>()
             knownNodes.forEach { map[it.nodeId] = it }
-            config.recentNodes.forEach { nid ->
-                if (!map.containsKey(nid)) map[nid] = NodeSummary(nid, false, 0L)
-            }
+            config.recentNodes.forEach { nid -> if (!map.containsKey(nid)) map[nid] = NodeSummary(nid, false, 0L) }
             if (config.nodeId.isNotBlank() && !map.containsKey(config.nodeId)) {
                 map[config.nodeId] = NodeSummary(config.nodeId, false, 0L)
             }
             map.values.toList()
         }
         AlertDialog(
-        shape = RectangleShape,
+            shape = RectangleShape,
             onDismissRequest = { showNodeSwitcher = false },
-            containerColor = SurfaceColor,
-            title = { Text("切换节点", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            containerColor = palette.surface,
+            title = { Text("切换节点", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     mergedNodes.forEach { n ->
@@ -1203,8 +1413,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 .clickable {
                                     showNodeSwitcher = false
                                     if (!isCur) {
-                                        store.save(config.copy(nodeId = n.nodeId))
-                                        config = store.load()
+                                        onConfigUpdated(config.copy(nodeId = n.nodeId))
                                         screenCache.clear()
                                         sessionBadges.clear()
                                         seenTailHashes.clear()
@@ -1214,8 +1423,8 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                     }
                                 },
                             shape = RectangleShape,
-                            color = BgColor,
-                            border = BorderStroke(1.dp, if (isCur) AccentBlue else BorderColor)
+                            color = palette.bg,
+                            border = BorderStroke(1.dp, if (isCur) palette.accent else palette.border)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1223,18 +1432,13 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(RectangleShape)
-                                            .background(if (n.agentOnline) OnlineGreen else OfflineRed)
-                                    )
-                                    Text(n.nodeId, color = if (isCur) AccentBlue else TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                    Box(modifier = Modifier.size(8.dp).background(if (n.agentOnline) palette.green else palette.red))
+                                    Text(n.nodeId, color = if (isCur) palette.accent else palette.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                                 }
                                 val lagStr = if (n.agentOnline) {
                                     if (n.agentLagMs < 1000L) "${n.agentLagMs.coerceAtLeast(1)}ms" else String.format("%.1fs", n.agentLagMs / 1000.0)
                                 } else "离线"
-                                Text(lagStr, color = TextMuted, fontSize = 11.sp)
+                                Text(lagStr, color = palette.textMuted, fontSize = 11.sp)
                             }
                         }
                     }
@@ -1242,23 +1446,21 @@ private fun TmuxPocketScreen(store: ConfigStore) {
             },
             confirmButton = {
                 Button(
-                    onClick = {
-                        showNodeSwitcher = false
-                        showSettings = true
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgColor)
+                    shape = RectangleShape,
+                    onClick = { showNodeSwitcher = false; showSettings = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.bg)
                 ) { Text("完整设置", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = {
-                TextButton(onClick = { showNodeSwitcher = false }) { Text("关闭", color = TextMuted) }
-            }
+            dismissButton = { TextButton(onClick = { showNodeSwitcher = false }) { Text("关闭", color = palette.textMuted) } }
         )
     }
 
+    // Settings Dialog
     if (showSettings) {
         SettingsDialog(
             initial = config,
-            sessions = availableSessions.take(8),
+            palette = palette,
+            sessions = availableSessions.take(16),
             onDismiss = { showSettings = false },
             onCheckUpdate = {
                 scope.launch {
@@ -1273,8 +1475,8 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                 }
             },
             onSave = { updated ->
-                store.save(updated)
-                config = store.load()
+                usingBackupRelay = false
+                onConfigUpdated(updated)
                 screenCache.clear()
                 hasPreloadedAll = false
                 showSettings = false
@@ -1283,21 +1485,23 @@ private fun TmuxPocketScreen(store: ConfigStore) {
         )
     }
 
+    // Auto-Update Dialog
     pendingUpdate?.let { rel ->
         AlertDialog(
-        shape = RectangleShape,
+            shape = RectangleShape,
             onDismissRequest = { if (!isUpdating) pendingUpdate = null },
-            containerColor = SurfaceColor,
-            title = { Text("发现新版本 ${rel.version}", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            containerColor = palette.surface,
+            title = { Text("发现新版本 ${rel.version}", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     text = if (isUpdating) "正在下载安装包，请稍候..." else "${rel.notes}\n\n覆盖安装不会丢失已保存的鉴权配置与小标题。",
-                    color = TextMuted,
+                    color = palette.textMuted,
                     fontSize = 13.sp,
                 )
             },
             confirmButton = {
                 Button(
+                    shape = RectangleShape,
                     enabled = !isUpdating,
                     onClick = {
                         isUpdating = true
@@ -1312,16 +1516,12 @@ private fun TmuxPocketScreen(store: ConfigStore) {
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgColor)
-                ) {
-                    Text(if (isUpdating) "下载中..." else "立即更新", fontWeight = FontWeight.Bold)
-                }
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.bg)
+                ) { Text(if (isUpdating) "下载中..." else "立即更新", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 if (!isUpdating) {
-                    TextButton(onClick = { pendingUpdate = null }) {
-                        Text("稍后", color = TextMuted)
-                    }
+                    TextButton(onClick = { pendingUpdate = null }) { Text("稍后", color = palette.textMuted) }
                 }
             }
         )
@@ -1331,6 +1531,7 @@ private fun TmuxPocketScreen(store: ConfigStore) {
 @Composable
 private fun StructuredTableBlock(
     block: TerminalBlock.Table,
+    palette: ThemePalette,
     fontSizeSp: Float,
 ) {
     val colCount = block.rows.maxOfOrNull { it.size } ?: return
@@ -1338,7 +1539,6 @@ private fun StructuredTableBlock(
         IntArray(colCount) { c ->
             block.rows.maxOf { row ->
                 val plain = AnsiParser.stripAnsi(row.getOrElse(c) { "" })
-                // Approximate visual width: CJK counts as 2, ASCII as 1
                 var w = 0
                 for (ch in plain) w += if (ch.code > 0x2E80) 2 else 1
                 w.coerceIn(4, 34)
@@ -1351,8 +1551,8 @@ private fun StructuredTableBlock(
             .fillMaxWidth()
             .padding(start = 30.dp, top = 5.dp, bottom = 7.dp),
         shape = RectangleShape,
-        color = TableBgColor,
-        border = BorderStroke(1.dp, BorderColor)
+        color = palette.tableBg,
+        border = BorderStroke(1.dp, palette.border)
     ) {
         Column(
             modifier = Modifier
@@ -1364,13 +1564,7 @@ private fun StructuredTableBlock(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            when {
-                                isHeader -> TableHeaderBg
-                                rIdx % 2 == 0 -> Color.White.copy(alpha = 0.02f)
-                                else -> Color.Transparent
-                            }
-                        )
+                        .background(if (isHeader) palette.tableHeaderBg else Color.Transparent)
                 ) {
                     for (c in 0 until colCount) {
                         val cellRaw = row.getOrElse(c) { "" }
@@ -1379,12 +1573,12 @@ private fun StructuredTableBlock(
                         Box(
                             modifier = Modifier
                                 .widthIn(min = cellDp)
-                                .border(0.5.dp, Color(0xFF262C36))
+                                .border(0.5.dp, palette.border)
                                 .padding(horizontal = 7.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = cellAnnotated,
-                                color = if (isHeader) TextPrimary else Color(0xFFD0D7DE),
+                                color = if (isHeader) palette.textPrimary else palette.termText,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = fontSizeSp.sp,
                                 fontWeight = if (isHeader) FontWeight.Bold else FontWeight.Normal,
@@ -1402,9 +1596,10 @@ private fun StructuredTableBlock(
 @Composable
 private fun QuickPill(
     label: String,
-    textColor: Color = TextPrimary,
-    bgColor: Color = Surface2Color,
-    borderColor: Color = BorderColor,
+    palette: ThemePalette,
+    textColor: Color = palette.textPrimary,
+    bgColor: Color = palette.surface2,
+    borderColor: Color = palette.border,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -1415,11 +1610,8 @@ private fun QuickPill(
         color = bgColor,
         border = BorderStroke(1.dp, borderColor)
     ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 11.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(text = label, color = textColor, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+            Text(text = label, color = textColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -1427,6 +1619,7 @@ private fun QuickPill(
 @Composable
 private fun SettingsDialog(
     initial: AppConfig,
+    palette: ThemePalette,
     sessions: List<String>,
     onDismiss: () -> Unit,
     onCheckUpdate: () -> Unit,
@@ -1434,12 +1627,14 @@ private fun SettingsDialog(
 ) {
     var quickLink by remember { mutableStateOf("") }
     var relayUrl by remember { mutableStateOf(initial.relayUrl) }
+    var backupRelayUrl by remember { mutableStateOf(initial.backupRelayUrl) }
+    var themeId by remember { mutableStateOf(initial.theme) }
     var nodeId by remember { mutableStateOf(initial.nodeId) }
     var token by remember { mutableStateOf(initial.token) }
     var psk by remember { mutableStateOf(initial.psk) }
     var pollSec by remember { mutableIntStateOf(initial.pollSec) }
     var customRegex by remember { mutableStateOf(initial.customRegex) }
-    var fontSizeSp by remember { mutableStateOf(initial.fontSizeSp.toFloat()) }
+    var fontSizeSp by remember { mutableFloatStateOf(initial.fontSizeSp.toFloat()) }
     var phrasesText by remember { mutableStateOf(initial.phrases.joinToString("\n")) }
     val aliasStates = remember {
         mutableStateMapOf<String, String>().apply {
@@ -1480,8 +1675,8 @@ private fun SettingsDialog(
     AlertDialog(
         shape = RectangleShape,
         onDismissRequest = onDismiss,
-        containerColor = SurfaceColor,
-        title = { Text("设置 (v${BuildConfig.VERSION_NAME})", color = TextPrimary, fontWeight = FontWeight.Bold) },
+        containerColor = palette.surface,
+        title = { Text("设置 (v${BuildConfig.VERSION_NAME})", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1494,47 +1689,34 @@ private fun SettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = relayUrl,
-                    onValueChange = { relayUrl = it },
-                    label = { Text("Relay URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = nodeId,
-                    onValueChange = { nodeId = it },
-                    label = { Text("Node ID") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    label = { Text("Bearer Token") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = psk,
-                    onValueChange = { psk = it },
-                    label = { Text("E2E_PSK") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("前台刷新频率（后台暂停，Agent 退回 60s）", color = TextMuted, fontSize = 12.sp)
+                Text("界面皮肤（纯直角终端风）", color = palette.textMuted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    THEMES.forEach { t ->
+                        QuickPill(
+                            label = t.label,
+                            palette = palette,
+                            textColor = if (themeId == t.id) palette.accent else palette.textMuted,
+                            borderColor = if (themeId == t.id) palette.accent else palette.border,
+                        ) { themeId = t.id }
+                    }
+                }
+                OutlinedTextField(value = relayUrl, onValueChange = { relayUrl = it }, label = { Text("主 Relay URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = backupRelayUrl, onValueChange = { backupRelayUrl = it }, label = { Text("备用 Relay URL（可选，断连自动切）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = nodeId, onValueChange = { nodeId = it }, label = { Text("Node ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Bearer Token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = psk, onValueChange = { psk = it }, label = { Text("E2E_PSK") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("前台刷新频率（后台暂停，Agent 10s 保活）", color = palette.textMuted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(1 to "1s", 0 to "自适应", 2 to "2s", 5 to "5s", 10 to "10s").forEach { (sec, label) ->
                         QuickPill(
                             label = label,
-                            textColor = if (pollSec == sec) AccentBlue else TextMuted,
-                            borderColor = if (pollSec == sec) AccentBlue else BorderColor,
+                            palette = palette,
+                            textColor = if (pollSec == sec) palette.accent else palette.textMuted,
+                            borderColor = if (pollSec == sec) palette.accent else palette.border,
                         ) { pollSec = sec }
                     }
                 }
-                Text("会话恒常小标题（也可长按顶栏 Tab 修改）", color = TextMuted, fontSize = 12.sp)
+                Text("会话恒常小标题（也可长按顶栏 Tab 修改）", color = palette.textMuted, fontSize = 12.sp)
                 sessions.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         pair.forEach { s ->
@@ -1548,34 +1730,18 @@ private fun SettingsDialog(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = phrasesText,
-                    onValueChange = { phrasesText = it },
-                    label = { Text("个人惯用语（每行一条）") },
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = customRegex,
-                    onValueChange = { customRegex = it },
-                    label = { Text("自定义切分正则（可选）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("终端字号: ${fontSizeSp.toInt()}pt (2~24)", color = TextMuted, fontSize = 12.sp)
-                Slider(
-                    value = fontSizeSp,
-                    onValueChange = { fontSizeSp = it },
-                    valueRange = 2f..24f,
-                    steps = 21
-                )
+                OutlinedTextField(value = phrasesText, onValueChange = { phrasesText = it }, label = { Text("个人惯用语（每行一条）") }, maxLines = 5, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = customRegex, onValueChange = { customRegex = it }, label = { Text("自定义切分正则（可选）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("终端字号: ${fontSizeSp.toInt()}pt (2~24，支持双指捏合)", color = palette.textMuted, fontSize = 12.sp)
+                Slider(value = fontSizeSp, onValueChange = { fontSizeSp = it }, valueRange = 2f..24f, steps = 21)
                 TextButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
-                    Text("检查 APK 新版本（覆盖安装保留配置）", color = AccentBlue, fontSize = 13.sp)
+                    Text("检查 APK 新版本（覆盖安装保留配置）", color = palette.accent, fontSize = 13.sp)
                 }
             }
         },
         confirmButton = {
             Button(
+                shape = RectangleShape,
                 onClick = {
                     val phrases = phrasesText.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
                     val aliases = initial.aliases.toMutableMap()
@@ -1585,6 +1751,8 @@ private fun SettingsDialog(
                     onSave(
                         initial.copy(
                             relayUrl = relayUrl.trim(),
+                            backupRelayUrl = backupRelayUrl.trim(),
+                            theme = themeId,
                             nodeId = nodeId.trim().ifEmpty { "default" },
                             token = token.trim(),
                             psk = psk.trim(),
@@ -1596,11 +1764,9 @@ private fun SettingsDialog(
                         )
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgColor)
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.bg)
             ) { Text("保存并连接", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消", color = TextMuted) }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消", color = palette.textMuted) } }
     )
 }

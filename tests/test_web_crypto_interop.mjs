@@ -24,6 +24,8 @@ const sandbox = {
   crypto: webcrypto,
   TextEncoder,
   TextDecoder,
+  DecompressionStream,
+  Response,
   btoa: (s) => Buffer.from(s, "binary").toString("base64"),
   atob: (s) => Buffer.from(s, "base64").toString("binary"),
   Uint8Array,
@@ -95,6 +97,15 @@ async function main() {
 
   const customScreen = ["old", "### ANSWER ###", "自定义锚点正文", ">"].join("\n");
   assert.equal(extractLatestReply(customScreen, "### ANSWER ###"), "自定义锚点正文");
+
+  // Optional: decrypt a token supplied via --decrypt-token <token> (used for Python v2: zlib interop)
+  const decIdx = process.argv.indexOf("--decrypt-token");
+  if (decIdx >= 0 && process.argv[decIdx + 1]) {
+    const token = process.argv[decIdx + 1];
+    const plain = await cipher.decryptText(token);
+    process.stdout.write(plain);
+    return;
+  }
 
   // Emit a fresh JS-encrypted token on stdout for Python to decrypt in cross-test
   if (process.argv.includes("--emit-token")) {

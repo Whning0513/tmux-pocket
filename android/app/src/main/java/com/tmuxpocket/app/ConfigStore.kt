@@ -18,6 +18,8 @@ val DEFAULT_PHRASES = listOf(
 
 data class AppConfig(
     val relayUrl: String = "",
+    val backupRelayUrl: String = "",
+    val theme: String = "github-dark",
     val nodeId: String = "default",
     val token: String = "",
     val psk: String = "",
@@ -58,6 +60,8 @@ class ConfigStore(context: Context) {
 
         return AppConfig(
             relayUrl = prefs.getString("relay_url", "") ?: "",
+            backupRelayUrl = prefs.getString("backup_relay_url", "") ?: "",
+            theme = prefs.getString("theme_id", "github-dark") ?: "github-dark",
             nodeId = prefs.getString("node_id", "default") ?: "default",
             token = prefs.getString("token", "") ?: "",
             psk = prefs.getString("psk", "") ?: "",
@@ -85,6 +89,8 @@ class ConfigStore(context: Context) {
 
         prefs.edit()
             .putString("relay_url", cfg.relayUrl.trim())
+            .putString("backup_relay_url", cfg.backupRelayUrl.trim())
+            .putString("theme_id", cfg.theme.ifBlank { "github-dark" })
             .putString("node_id", cfg.nodeId.trim().ifEmpty { "default" })
             .putString("token", cfg.token.trim())
             .putString("psk", cfg.psk.trim())
@@ -95,5 +101,11 @@ class ConfigStore(context: Context) {
             .putString("session_aliases", aliasObj.toString())
             .putString("phrases_json", phraseArr.toString())
             .apply()
+    }
+
+    fun loadDraft(): String = prefs.getString("input_draft", "") ?: ""
+
+    fun saveDraft(text: String) {
+        prefs.edit().putString("input_draft", text).apply()
     }
 }

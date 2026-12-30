@@ -1,19 +1,45 @@
-name: Build Android APK
+name: Build & Verify tmux-pocket
 
 on:
   push:
     branches: [ main, master ]
     tags: [ "v*" ]
   pull_request:
-    paths:
-      - "android/**"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  cross-platform-tests:
+    name: Python + Web Crypto + Relay E2E Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Syntax check Cloudflare Worker script
+        run: node --check relay/src/worker.js
+
+      - name: Run Web Crypto interop & reply extractor tests
+        run: node tests/test_web_crypto_interop.mjs
+
+      - name: Run Python <-> Web Crypto v1/v2 E2E & Relay integration tests
+        run: python3 tests/test_e2e_and_integration.py
+
   build-apk:
+    name: Android Unit Tests & APK Build
+    needs: cross-platform-tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -43,7 +69,7 @@ jobs:
             echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/android/release.keystore" >> "$GITHUB_ENV"
           fi
 
-      - name: Run JVM unit tests (E2E crypto & reply extractor)
+      - name: Run JVM unit tests (E2E v1/v2 crypto & reply extractor)
         run: gradle testDebugUnitTest --stacktrace
 
       - name: Build Debug & Release APKs

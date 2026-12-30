@@ -96,6 +96,7 @@ class RelayClient(
         val req = JSONObject().apply {
             put("active_session", activeSession)
             put("extend_viewer", extendViewer)
+            put("supports_v2", true)
             if (includeAll) put("include_all", true)
             if (forceRefresh) put("force_refresh", true)
         }

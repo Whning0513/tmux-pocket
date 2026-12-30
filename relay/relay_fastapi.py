@@ -90,6 +90,7 @@ class RelayStore:
                 "active_session": "0",
                 "available_sessions": list(ALLOWED_SESSIONS),
                 "viewer_online_until": 0.0,
+                "v2_until": 0.0,
                 "force_refresh_until": 0.0,
                 "agent_last_seen": 0.0,
                 "telemetry_enc": "",
@@ -169,7 +170,8 @@ class RelayStore:
                 "available_sessions": node["available_sessions"],
                 "need_screen": need_screen,
                 "force_refresh": force_refresh,
-                "poll_interval": 1.0 if viewer_online else 60.0,
+                "use_v2": now < node.get("v2_until", 0.0),
+                "poll_interval": 1.0 if viewer_online else 10.0,
                 "commands": commands,
             }
 
@@ -182,6 +184,7 @@ class RelayStore:
                 node["active_session"] = req_session
             if body.get("extend_viewer", True) is not False:
                 node["viewer_online_until"] = now + VIEWER_TTL_SECONDS
+                node["v2_until"] = (now + VIEWER_TTL_SECONDS) if body.get("supports_v2") is True else 0.0
             if body.get("force_refresh"):
                 node["force_refresh_until"] = now + 8.0
 
@@ -256,7 +259,7 @@ class RelayStore:
             payload_enc = str(body.get("payload_enc", ""))
             if not is_valid_session_name(session):
                 return 400, {"ok": False, "error": "invalid session"}
-            if cmd_type not in ("text", "key") or not payload_enc:
+            if cmd_type not in ("text", "key", "new_session") or not payload_enc:
                 return 400, {"ok": False, "error": "invalid command payload"}
 
             node["viewer_online_until"] = now + VIEWER_TTL_SECONDS

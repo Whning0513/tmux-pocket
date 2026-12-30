@@ -107,6 +107,7 @@ export class PocketRelayDO {
             active_session: meta.active_session || "0",
             available_sessions: Array.isArray(meta.available_sessions) ? meta.available_sessions : ["0", "1", "2", "3", "4", "5", "6", "7"],
             viewer_online_until: Number(meta.viewer_online_until) || 0,
+            v2_until: 0,
             force_refresh_until: 0,
             agent_last_seen: Number(meta.agent_last_seen) || 0,
             telemetry_enc: typeof meta.telemetry_enc === "string" ? meta.telemetry_enc : "",
@@ -147,6 +148,7 @@ export class PocketRelayDO {
         active_session: "0",
         available_sessions: ["0", "1", "2", "3", "4", "5", "6", "7"],
         viewer_online_until: 0,
+        v2_until: 0,
         force_refresh_until: 0,
         agent_last_seen: 0,
         telemetry_enc: "",
@@ -248,7 +250,8 @@ export class PocketRelayDO {
         available_sessions: node.available_sessions,
         need_screen: needScreen,
         force_refresh: forceRefresh,
-        poll_interval: viewerOnline ? 1.0 : 60.0,
+        use_v2: now < (node.v2_until || 0),
+        poll_interval: viewerOnline ? 1.0 : 10.0,
         commands,
       });
     }
@@ -260,6 +263,11 @@ export class PocketRelayDO {
       }
       if (body.extend_viewer !== false) {
         node.viewer_online_until = now + VIEWER_TTL_SECONDS;
+        if (body.supports_v2 === true) {
+          node.v2_until = now + VIEWER_TTL_SECONDS;
+        } else {
+          node.v2_until = 0;
+        }
       }
       if (body.force_refresh) {
         node.force_refresh_until = now + 8;
@@ -336,7 +344,7 @@ export class PocketRelayDO {
       if (!isValidSessionName(session)) {
         return jsonResponse({ ok: false, error: "invalid session" }, 400);
       }
-      if (!["text", "key"].includes(type) || !payloadEnc) {
+      if (!["text", "key", "new_session"].includes(type) || !payloadEnc) {
         return jsonResponse({ ok: false, error: "invalid command payload" }, 400);
       }
       node.viewer_online_until = now + VIEWER_TTL_SECONDS;

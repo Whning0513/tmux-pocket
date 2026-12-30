@@ -36,6 +36,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from typing import Dict, List, Optional, Tuple
 
 # ---------------------------------------------------------------------------
@@ -47,11 +48,14 @@ from typing import Dict, List, Optional, Tuple
 # ---------------------------------------------------------------------------
 
 E2E_VERSION = 1
+E2E_VERSION_ZLIB = 2
 E2E_PREFIX = "v1:"
+E2E_PREFIX_V2 = "v2:"
 PBKDF2_ITERATIONS = 100_000
 SALT_LEN = 16
 NONCE_LEN = 16
 TAG_LEN = 32
+_SAFE_SESSION_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 
 ALLOWED_KEYS = {
     "Enter",
@@ -140,34 +144,53 @@ class E2ECipher:
         plaintext: bytes,
         salt: Optional[bytes] = None,
         nonce: Optional[bytes] = None,
+        compress: bool = False,
     ) -> str:
         use_salt = salt if salt is not None else self._send_salt
         use_nonce = nonce if nonce is not None else os.urandom(NONCE_LEN)
         if len(use_salt) != SALT_LEN or len(use_nonce) != NONCE_LEN:
             raise ValueError("Invalid salt or nonce length")
+        version = E2E_VERSION
+        prefix = E2E_PREFIX
+        payload = plaintext
+        if compress and len(plaintext) >= 128:
+            compressed = zlib.compress(plaintext, level=6)
+            if len(compressed) < len(plaintext):
+                version = E2E_VERSION_ZLIB
+                prefix = E2E_PREFIX_V2
+                payload = compressed
         enc_key, mac_key = self._derive_keys(use_salt)
-        ciphertext = self._xor_keystream(enc_key, use_nonce, plaintext)
-        header_and_ct = bytes([E2E_VERSION]) + use_salt + use_nonce + ciphertext
+        ciphertext = self._xor_keystream(enc_key, use_nonce, payload)
+        header_and_ct = bytes([version]) + use_salt + use_nonce + ciphertext
         tag = hmac.new(mac_key, header_and_ct, hashlib.sha256).digest()
-        return E2E_PREFIX + base64.b64encode(header_and_ct + tag).decode("ascii")
+        return prefix + base64.b64encode(header_and_ct + tag).decode("ascii")
 
     def encrypt_text(
         self,
         text: str,
         salt: Optional[bytes] = None,
         nonce: Optional[bytes] = None,
+        compress: bool = False,
     ) -> str:
-        return self.encrypt_bytes(text.encode("utf-8"), salt=salt, nonce=nonce)
+        return self.encrypt_bytes(text.encode("utf-8"), salt=salt, nonce=nonce, compress=compress)
 
     def decrypt_bytes(self, token: str) -> bytes:
-        if not isinstance(token, str) or not token.startswith(E2E_PREFIX):
+        if not isinstance(token, str):
+            raise ValueError("Unsupported ciphertext type")
+        if token.startswith(E2E_PREFIX_V2):
+            expected_ver = E2E_VERSION_ZLIB
+            b64_part = token[len(E2E_PREFIX_V2) :]
+        elif token.startswith(E2E_PREFIX):
+            expected_ver = E2E_VERSION
+            b64_part = token[len(E2E_PREFIX) :]
+        else:
             raise ValueError("Unsupported ciphertext prefix")
-        raw = base64.b64decode(token[len(E2E_PREFIX) :], validate=True)
+        raw = base64.b64decode(b64_part, validate=True)
         min_len = 1 + SALT_LEN + NONCE_LEN + TAG_LEN
         if len(raw) < min_len:
             raise ValueError("Ciphertext too short")
         version = raw[0]
-        if version != E2E_VERSION:
+        if version != expected_ver or version not in (E2E_VERSION, E2E_VERSION_ZLIB):
             raise ValueError(f"Unsupported E2E version: {version}")
         salt = raw[1 : 1 + SALT_LEN]
         nonce = raw[1 + SALT_LEN : 1 + SALT_LEN + NONCE_LEN]
@@ -177,7 +200,10 @@ class E2ECipher:
         expected_tag = hmac.new(mac_key, raw[:-TAG_LEN], hashlib.sha256).digest()
         if not hmac.compare_digest(tag, expected_tag):
             raise ValueError("Authentication failed (invalid PSK or tampered payload)")
-        return self._xor_keystream(enc_key, nonce, ciphertext)
+        plain = self._xor_keystream(enc_key, nonce, ciphertext)
+        if version == E2E_VERSION_ZLIB:
+            return zlib.decompress(plain)
+        return plain
 
     def decrypt_text(self, token: str) -> str:
         return self.decrypt_bytes(token).decode("utf-8")
@@ -428,6 +454,34 @@ def send_tmux_command(session: str, cmd_type: str, payload: str) -> Tuple[bool, 
                 return False, (p.stderr or "").strip() or f"exit {p.returncode}"
             return True, "ok"
 
+        if cmd_type == "new_session":
+            name = (payload or "").strip()
+            if not _SAFE_SESSION_NAME_RE.match(name):
+                return False, f"invalid session name: {name!r}"
+            chk = subprocess.run(
+                ["tmux", "has-session", "-t", f"={name}"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=5,
+                check=False,
+            )
+            if chk.returncode == 0:
+                return True, "already exists"
+            default_cwd = os.environ.get("DEFAULT_SESSION_CWD", os.path.expanduser("~"))
+            if not os.path.isdir(default_cwd):
+                default_cwd = os.path.expanduser("~")
+            p = subprocess.run(
+                ["tmux", "new-session", "-d", "-s", name, "-c", default_cwd],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if p.returncode != 0:
+                return False, (p.stderr or "").strip() or f"exit {p.returncode}"
+            return True, "created"
+
         return False, f"unknown cmd_type: {cmd_type}"
     except FileNotFoundError:
         return False, "tmux not installed"
@@ -457,6 +511,7 @@ class TmuxPocketAgent:
         http_timeout: float = 15.0,
         max_uptime_sec: float = 7200.0,
         stall_exit_sec: float = 120.0,
+        notify_webhook: str = "",
     ) -> None:
         self.relay_url = relay_url.rstrip("/")
         self.node_id = node_id
@@ -470,14 +525,17 @@ class TmuxPocketAgent:
         self.http_timeout = http_timeout
         self.max_uptime_sec = max_uptime_sec
         self.stall_exit_sec = stall_exit_sec
+        self.notify_webhook = notify_webhook.strip()
 
         discovered = self._current_sessions()
         self.active_session = discovered[0] if discovered else "0"
         self.viewer_online = False
+        self._use_v2 = False
         self._running = True
         self._consecutive_errors = 0
         self._last_hashes: Dict[str, str] = {}
         self._last_tail_hashes: Dict[str, str] = {}
+        self._last_session_status: Dict[str, str] = {}
         self._pending_acks: List[str] = []
         self._preload_queue: List[str] = []
         self._need_preload_all = True
@@ -495,7 +553,10 @@ class TmuxPocketAgent:
         for s in live:
             if s not in merged:
                 merged.append(s)
-        return merged
+        # Sort numeric sessions cleanly in integer order, followed by named sessions
+        nums = sorted([x for x in merged if x.isdigit()], key=lambda x: int(x))
+        named = sorted([x for x in merged if not x.isdigit()])
+        return nums + named
 
     def _is_session_allowed(self, session: str) -> bool:
         if not session or len(session) > 64 or any(ord(c) < 32 for c in session):
@@ -561,6 +622,32 @@ class TmuxPocketAgent:
                 )
         return executed
 
+    def _emit_webhook(self, session: str, status: str) -> None:
+        """Pluggable webhook hook for error/done transitions (no-op unless NOTIFY_WEBHOOK is set)."""
+        if not self.notify_webhook:
+            return
+        try:
+            label = "异常告警" if status == "error" else "任务完赛"
+            body = json.dumps(
+                {
+                    "node_id": self.node_id,
+                    "session": session,
+                    "status": status,
+                    "text": f"[tmux-pocket] {self.node_id} Session {session}: {label}",
+                },
+                ensure_ascii=False,
+            ).encode("utf-8")
+            req = urllib.request.Request(
+                self.notify_webhook,
+                data=body,
+                headers={"Content-Type": "application/json", "User-Agent": "tmux-pocket-agent/2.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5):
+                pass
+        except Exception as exc:
+            logging.debug("Webhook notify failed: %s", exc)
+
     def _scan_session_meta(self, available: List[str]) -> Dict[str, dict]:
         """Lightweight tail scan of live tmux sessions for non-active tab badges."""
         meta: Dict[str, dict] = {}
@@ -576,6 +663,10 @@ class TmuxPocketAgent:
                 status = "error"
             elif _BADGE_DONE_RE.search(plain):
                 status = "done"
+            prev_status = self._last_session_status.get(s)
+            if prev_status is not None and status != prev_status and status in ("error", "done"):
+                self._emit_webhook(s, status)
+            self._last_session_status[s] = status
             meta[s] = {"hash": h, "status": status}
             self._last_tail_hashes[s] = h
         return meta
@@ -583,10 +674,11 @@ class TmuxPocketAgent:
     def _capture_if_changed(self, session: str, force: bool = False) -> Optional[str]:
         screen_text = capture_tmux_pane(session, self.capture_lines)
         digest = hashlib.sha256(screen_text.encode("utf-8")).hexdigest()
-        if not force and self._last_hashes.get(session) == digest:
+        cache_key = f"{digest}:{'v2' if self._use_v2 else 'v1'}"
+        if not force and self._last_hashes.get(session) == cache_key:
             return None
-        self._last_hashes[session] = digest
-        return self.cipher.encrypt_text(screen_text)
+        self._last_hashes[session] = cache_key
+        return self.cipher.encrypt_text(screen_text, compress=self._use_v2)
 
     def sync_once(self, force_capture: bool = False) -> Tuple[bool, float, int]:
         """Perform one sync round with the relay.
@@ -639,13 +731,18 @@ class TmuxPocketAgent:
                 gpus = query_gpu_stats()
                 session_meta = self._scan_session_meta(available)
                 body["telemetry_enc"] = self.cipher.encrypt_text(
-                    json.dumps({"gpus": gpus, "sessions": session_meta}, ensure_ascii=False)
+                    json.dumps({"gpus": gpus, "sessions": session_meta}, ensure_ascii=False),
+                    compress=self._use_v2,
                 )
 
         if content_changed:
             self._last_change_mono = now_mono
 
         resp = self._post_sync(body)
+        want_v2 = bool(resp.get("use_v2", False))
+        if want_v2 != self._use_v2:
+            self._use_v2 = want_v2
+            self._last_hashes.clear()
         new_active = str(resp.get("active_session", self.active_session))
         session_changed = self._is_session_allowed(new_active) and new_active != self.active_session
         if self._is_session_allowed(new_active):
@@ -749,6 +846,7 @@ def main() -> int:
     http_timeout = float(os.environ.get("HTTP_TIMEOUT", "15"))
     max_uptime_sec = float(os.environ.get("MAX_UPTIME_SEC", "7200"))
     stall_exit_sec = float(os.environ.get("STALL_EXIT_SEC", "120"))
+    notify_webhook = os.environ.get("NOTIFY_WEBHOOK", "").strip()
 
     if not relay_url:
         logging.error("Missing required environment variable: RELAY_URL")
@@ -770,6 +868,7 @@ def main() -> int:
         http_timeout=http_timeout,
         max_uptime_sec=max_uptime_sec,
         stall_exit_sec=stall_exit_sec,
+        notify_webhook=notify_webhook,
     )
 
     def _handle_sig(signum: int, _frame: object) -> None:
