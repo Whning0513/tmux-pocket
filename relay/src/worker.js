@@ -111,6 +111,7 @@ export class PocketRelayDO {
             force_refresh_until: 0,
             agent_last_seen: Number(meta.agent_last_seen) || 0,
             telemetry_enc: typeof meta.telemetry_enc === "string" ? meta.telemetry_enc : "",
+            telemetry_seq: Number(meta.telemetry_seq) || 0,
             acked_cmd_ids: [],
             sessions,
             cmd_queue: [],
@@ -133,6 +134,7 @@ export class PocketRelayDO {
           viewer_online_until: n.viewer_online_until,
           agent_last_seen: n.agent_last_seen,
           telemetry_enc: n.telemetry_enc || "",
+          telemetry_seq: n.telemetry_seq || 0,
         };
       }
       await this.state.storage.put("nodes_meta", out);
@@ -152,6 +154,7 @@ export class PocketRelayDO {
         force_refresh_until: 0,
         agent_last_seen: 0,
         telemetry_enc: "",
+        telemetry_seq: 0,
         acked_cmd_ids: [],
         sessions: {},
         cmd_queue: [],
@@ -219,6 +222,7 @@ export class PocketRelayDO {
 
       if (typeof body.telemetry_enc === "string" && body.telemetry_enc.length > 0) {
         node.telemetry_enc = body.telemetry_enc;
+        node.telemetry_seq = Math.max((node.telemetry_seq || 0) + 1, nowMs);
       }
       if (Array.isArray(body.ack_cmd_ids) && body.ack_cmd_ids.length > 0) {
         for (const cid of body.ack_cmd_ids) {
@@ -287,6 +291,12 @@ export class PocketRelayDO {
         }
       }
 
+      const lastSeq = Number(body.last_seq || 0);
+      const lastTelSeq = Number(body.last_telemetry_seq || 0);
+      const screenUnchanged = !body.force_refresh && lastSeq > 0 && sess.seq > 0 && sess.seq === lastSeq;
+      const telSeq = Number(node.telemetry_seq || 0);
+      const telUnchanged = !body.force_refresh && lastTelSeq > 0 && telSeq > 0 && telSeq === lastTelSeq;
+
       const resp = {
         ok: true,
         server_time: now,
@@ -297,10 +307,13 @@ export class PocketRelayDO {
         agent_last_seen: node.agent_last_seen,
         agent_online: node.agent_last_seen > 0 && now - node.agent_last_seen < AGENT_ONLINE_THRESHOLD_SECONDS,
         agent_lag_ms: Math.round(lagMs),
-        screen_enc: sess.screen_enc,
+        screen_enc: screenUnchanged ? "" : sess.screen_enc,
+        screen_unchanged: screenUnchanged,
         screen_updated_at: sess.updated_at,
         screen_seq: sess.seq,
-        telemetry_enc: node.telemetry_enc || "",
+        telemetry_enc: telUnchanged ? "" : (node.telemetry_enc || ""),
+        telemetry_seq: telSeq,
+        telemetry_unchanged: telUnchanged,
         acked_cmd_ids: node.acked_cmd_ids || [],
         known_nodes: knownNodes,
         pending_cmds: node.cmd_queue.length,

@@ -96,6 +96,7 @@ import org.json.JSONObject
 private data class CachedScreen(
     val text: String,
     val seq: Long,
+    val blocks: List<TerminalBlock>,
 )
 
 private fun formatPreviewToast(prefix: String, text: String): String {
@@ -177,6 +178,8 @@ private fun TmuxPocketScreen(
     var knownNodes by remember { mutableStateOf<List<NodeSummary>>(emptyList()) }
     val pendingCmdIds = remember { mutableSetOf<String>() }
     var hasPreloadedAll by remember { mutableStateOf(false) }
+    var lastTelemetrySeq by remember { mutableLongStateOf(0L) }
+    var lastTelemetryEnc by remember { mutableStateOf("") }
     var consecutivePollErrors by remember { mutableIntStateOf(0) }
     var usingBackupRelay by remember { mutableStateOf(false) }
     var lastActivityMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -230,24 +233,27 @@ private fun TmuxPocketScreen(
         }
     }
 
-    val currentText = screenCache[activeSession]?.text
+    val cachedActive = screenCache[activeSession]
+    val currentText = cachedActive?.text
         ?: if (config.psk.isBlank() || config.relayUrl.isBlank()) {
             "点击左上角粘贴连接链接即可使用。"
         } else {
             "[等待节点 ${config.nodeId} 推送 Session $activeSession 画面...]"
         }
 
-    val blocks = remember(currentText) { TerminalBlocks.parse(currentText) }
+    val blocks = remember(cachedActive, currentText) {
+        cachedActive?.blocks ?: TerminalBlocks.parse(currentText)
+    }
     val searchHitBlockIndices = remember(blocks, searchQuery) {
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) emptyList()
         else blocks.mapIndexedNotNull { idx, b ->
-            val plain = when (b) {
-                is TerminalBlock.Line -> AnsiParser.stripAnsi(b.rawText)
-                is TerminalBlock.Table -> b.rows.flatten().joinToString(" ") { AnsiParser.stripAnsi(it) }
-                is TerminalBlock.Divider -> ""
+            val hit = when (b) {
+                is TerminalBlock.Line -> b.plainLower.contains(q)
+                is TerminalBlock.Table -> b.plainLower.contains(q)
+                is TerminalBlock.Divider -> false
             }
-            if (plain.lowercase().contains(q)) idx else null
+            if (hit) idx else null
         }
     }
 
@@ -291,12 +297,15 @@ private fun TmuxPocketScreen(
         val c = client ?: return
         val e2e = cipher ?: return
         val reqSession = activeSession
+        val curCached = screenCache[reqSession]
         try {
             val res = c.poll(
                 activeSession = reqSession,
                 extendViewer = true,
                 includeAll = requestAll || !hasPreloadedAll,
                 forceRefresh = forceRefresh,
+                lastSeq = if (!forceRefresh && curCached != null) curCached.seq else 0L,
+                lastTelemetrySeq = if (forceRefresh) 0L else lastTelemetrySeq,
             )
             consecutivePollErrors = 0
             errorBanner = null
@@ -314,7 +323,9 @@ private fun TmuxPocketScreen(
                 }
             }
 
-            if (res.telemetryEnc.isNotEmpty()) {
+            if (res.telemetrySeq > 0L) lastTelemetrySeq = res.telemetrySeq
+            if (res.telemetryEnc.isNotEmpty() && !res.telemetryUnchanged && res.telemetryEnc != lastTelemetryEnc) {
+                lastTelemetryEnc = res.telemetryEnc
                 try {
                     val telJson = withContext(Dispatchers.Default) {
                         JSONObject(e2e.decryptText(res.telemetryEnc))
@@ -356,11 +367,28 @@ private fun TmuxPocketScreen(
                             val info = sessObj.optJSONObject(s) ?: continue
                             val h = info.optString("hash", "")
                             val st = info.optString("status", "normal")
+                            val prevBadge = sessionBadges[s]
+                            val prevH = seenTailHashes[s]
+
+                            if (st == "idle_star") {
+                                seenTailHashes[s] = h
+                                if (prevBadge != "idle_star") {
+                                    sessionBadges[s] = "idle_star"
+                                    if (prevH != null && s != activeSession) {
+                                        Toast.makeText(context, "★ Session $s 已大停（无后台任务）", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                continue
+                            }
+
+                            if (prevBadge == "idle_star") {
+                                sessionBadges.remove(s)
+                            }
+
                             if (s == activeSession) {
                                 seenTailHashes[s] = h
                                 sessionBadges.remove(s)
                             } else {
-                                val prevH = seenTailHashes[s]
                                 if (prevH == null) {
                                     seenTailHashes[s] = h
                                 } else if (prevH != h) {
@@ -370,7 +398,6 @@ private fun TmuxPocketScreen(
                                         "done" -> "done"
                                         else -> "updated"
                                     }
-                                    val prevBadge = sessionBadges[s]
                                     sessionBadges[s] = nextBadge
                                     if (prevBadge != nextBadge && (nextBadge == "error" || nextBadge == "done")) {
                                         val label = if (nextBadge == "error") "检测到异常/OOM" else "任务已完赛"
@@ -392,19 +419,25 @@ private fun TmuxPocketScreen(
                 for ((sess, snap) in res.allScreens) {
                     val prev = screenCache[sess]
                     if (prev == null || prev.seq != snap.seq) {
-                        val plain = withContext(Dispatchers.Default) { e2e.decryptText(snap.screenEnc) }
-                        screenCache[sess] = CachedScreen(plain, snap.seq)
+                        val parsed = withContext(Dispatchers.Default) {
+                            val plain = e2e.decryptText(snap.screenEnc)
+                            CachedScreen(plain, snap.seq, TerminalBlocks.parse(plain))
+                        }
+                        screenCache[sess] = parsed
                     }
                 }
             }
 
             val respSession = res.activeSession.ifEmpty { reqSession }
-            if (res.screenEnc.isNotEmpty()) {
+            if (res.screenEnc.isNotEmpty() && !res.screenUnchanged) {
                 val prev = screenCache[respSession]
                 if (forceRefresh || prev == null || prev.seq != res.screenSeq) {
                     lastActivityMs = System.currentTimeMillis()
-                    val plain = withContext(Dispatchers.Default) { e2e.decryptText(res.screenEnc) }
-                    screenCache[respSession] = CachedScreen(plain, res.screenSeq)
+                    val parsed = withContext(Dispatchers.Default) {
+                        val plain = e2e.decryptText(res.screenEnc)
+                        CachedScreen(plain, res.screenSeq, TerminalBlocks.parse(plain))
+                    }
+                    screenCache[respSession] = parsed
                 }
             }
         } catch (e: Exception) {
@@ -458,7 +491,7 @@ private fun TmuxPocketScreen(
                 else -> "已发送按键：$payload"
             }
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-            delay(700L)
+            delay(450L)
             pollOnce(requestAll = false, forceRefresh = type == "new_session")
             true
         } catch (e: Exception) {
@@ -475,7 +508,7 @@ private fun TmuxPocketScreen(
         if (target == activeSession) return
         activeSession = target
         lastActivityMs = System.currentTimeMillis()
-        sessionBadges.remove(target)
+        if (sessionBadges[target] != "idle_star") sessionBadges.remove(target)
         val idx = availableSessions.indexOf(target)
         if (idx >= 0) tabPage = idx / 4
         autoStick = true
@@ -489,11 +522,14 @@ private fun TmuxPocketScreen(
                 if (enc.isNotEmpty()) {
                     val prev = screenCache[target]
                     if (prev == null || prev.seq != seq) {
-                        val plain = withContext(Dispatchers.Default) { e2e.decryptText(enc) }
-                        screenCache[target] = CachedScreen(plain, seq)
+                        val parsed = withContext(Dispatchers.Default) {
+                            val plain = e2e.decryptText(enc)
+                            CachedScreen(plain, seq, TerminalBlocks.parse(plain))
+                        }
+                        screenCache[target] = parsed
                     }
                 }
-                delay(800L)
+                delay(500L)
                 pollOnce(requestAll = false, forceRefresh = !screenCache.containsKey(target))
             } catch (e: Exception) {
                 errorBanner = e.message
@@ -615,7 +651,8 @@ private fun TmuxPocketScreen(
                 pageSlice.forEach { sess ->
                     val active = sess == activeSession
                     val alias = config.aliases[sess].orEmpty()
-                    val badge = if (!active) sessionBadges[sess] else null
+                    val rawBadge = sessionBadges[sess]
+                    val badge = if (rawBadge == "idle_star") "idle_star" else if (!active) rawBadge else null
                     Surface(
                         modifier = Modifier
                             .weight(1f)
@@ -655,7 +692,17 @@ private fun TmuxPocketScreen(
                                     )
                                 }
                             }
-                            if (badge != null) {
+                            if (badge == "idle_star") {
+                                Text(
+                                    text = "★",
+                                    color = if (palette.isLight) Color(0xFFB45309) else Color(0xFFF2C94C),
+                                    fontSize = 10.sp,
+                                    lineHeight = 10.sp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 1.dp, end = 2.dp)
+                                )
+                            } else if (badge != null) {
                                 val bColor = when (badge) {
                                     "error" -> palette.red
                                     "done" -> palette.green
@@ -877,7 +924,6 @@ private fun TmuxPocketScreen(
                             }
 
                             is TerminalBlock.Line -> {
-                                val colored = remember(block.rawText) { AnsiParser.parse(block.rawText) }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -902,9 +948,8 @@ private fun TmuxPocketScreen(
                                             }
                                             .padding(end = 6.dp, top = 2.dp)
                                     )
-                                    val hScroll = rememberScrollState()
                                     Text(
-                                        text = colored,
+                                        text = block.annotated,
                                         color = palette.termText,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = config.fontSizeSp.sp,
@@ -912,7 +957,7 @@ private fun TmuxPocketScreen(
                                         softWrap = wrapMode,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .then(if (!wrapMode) Modifier.horizontalScroll(hScroll) else Modifier)
+                                            .then(if (!wrapMode) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                                     )
                                 }
                             }
@@ -1419,6 +1464,8 @@ private fun TmuxPocketScreen(
                                         seenTailHashes.clear()
                                         latestGpus = emptyList()
                                         hasPreloadedAll = false
+                                        lastTelemetrySeq = 0L
+                                        lastTelemetryEnc = ""
                                         Toast.makeText(context, "已切换节点：${n.nodeId}", Toast.LENGTH_SHORT).show()
                                     }
                                 },
@@ -1567,8 +1614,7 @@ private fun StructuredTableBlock(
                         .background(if (isHeader) palette.tableHeaderBg else Color.Transparent)
                 ) {
                     for (c in 0 until colCount) {
-                        val cellRaw = row.getOrElse(c) { "" }
-                        val cellAnnotated = remember(cellRaw) { AnsiParser.parse(cellRaw) }
+                        val cellAnnotated = block.annotatedRows.getOrNull(rIdx)?.getOrNull(c) ?: AnsiParser.parse(row.getOrElse(c) { "" })
                         val cellDp = (colWidths[c] * (fontSizeSp * 0.68f) + 18f).dp
                         Box(
                             modifier = Modifier

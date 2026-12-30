@@ -1,9 +1,24 @@
 package com.tmuxpocket.app
 
+import androidx.compose.ui.text.AnnotatedString
+
 sealed class TerminalBlock {
-    data class Line(val lineIndex: Int, val rawText: String) : TerminalBlock()
+    data class Line(
+        val lineIndex: Int,
+        val rawText: String,
+        val annotated: AnnotatedString,
+        val plainLower: String,
+    ) : TerminalBlock()
+
     data class Divider(val lineIndex: Int) : TerminalBlock()
-    data class Table(val startLineIndex: Int, val rows: List<List<String>>, val hasHeader: Boolean) : TerminalBlock()
+
+    data class Table(
+        val startLineIndex: Int,
+        val rows: List<List<String>>,
+        val annotatedRows: List<List<AnnotatedString>>,
+        val plainLower: String,
+        val hasHeader: Boolean,
+    ) : TerminalBlock()
 }
 
 object TerminalBlocks {
@@ -66,13 +81,24 @@ object TerminalBlocks {
                         val normalized = parsedRows.map { r ->
                             List(cols) { idx -> r.getOrElse(idx) { "" } }
                         }
-                        blocks.add(TerminalBlock.Table(i, normalized, hasHeader || parsedRows.size >= 2))
+                        val annotatedRows = normalized.map { r -> r.map { AnsiParser.parse(it) } }
+                        val plainLower = annotatedRows.joinToString(" ") { r -> r.joinToString(" ") { it.text } }.lowercase()
+                        blocks.add(
+                            TerminalBlock.Table(
+                                startLineIndex = i,
+                                rows = normalized,
+                                annotatedRows = annotatedRows,
+                                plainLower = plainLower,
+                                hasHeader = hasHeader || parsedRows.size >= 2,
+                            )
+                        )
                         i = j
                         continue
                     }
                 }
             }
-            blocks.add(TerminalBlock.Line(i, lines[i]))
+            val annotated = AnsiParser.parse(lines[i])
+            blocks.add(TerminalBlock.Line(i, lines[i], annotated, plainLines[i].lowercase()))
             i++
         }
         return blocks

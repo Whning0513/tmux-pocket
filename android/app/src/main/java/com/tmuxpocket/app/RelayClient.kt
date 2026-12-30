@@ -43,8 +43,11 @@ data class PollResult(
     val agentLagMs: Long,
     val screenEnc: String,
     val screenSeq: Long,
+    val screenUnchanged: Boolean = false,
     val pendingCmds: Int,
     val telemetryEnc: String = "",
+    val telemetrySeq: Long = 0L,
+    val telemetryUnchanged: Boolean = false,
     val ackedCmdIds: List<String> = emptyList(),
     val knownNodes: List<NodeSummary> = emptyList(),
     val allScreens: Map<String, ScreenSnapshot> = emptyMap(),
@@ -65,26 +68,24 @@ class RelayClient(
             readTimeout = 12000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("User-Agent", "tmux-pocket-android/1.0")
+            setRequestProperty("Connection", "keep-alive")
+            setRequestProperty("User-Agent", "tmux-pocket-android/2.1")
             if (token.isNotBlank()) {
                 setRequestProperty("Authorization", "Bearer $token")
             }
         }
 
-        try {
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                writer.write(body.toString())
-            }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
-            val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
-            if (code !in 200..299) {
-                throw RuntimeException("HTTP $code: ${text.take(120)}")
-            }
-            JSONObject(text)
-        } finally {
-            conn.disconnect()
+        // Do NOT call conn.disconnect() on normal completion so Android's HTTP/1.1 Keep-Alive pool reuses TLS sockets!
+        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+            writer.write(body.toString())
         }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+        val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+        if (code !in 200..299) {
+            throw RuntimeException("HTTP $code: ${text.take(120)}")
+        }
+        JSONObject(text)
     }
 
     suspend fun poll(
@@ -92,6 +93,8 @@ class RelayClient(
         extendViewer: Boolean,
         includeAll: Boolean = false,
         forceRefresh: Boolean = false,
+        lastSeq: Long = 0L,
+        lastTelemetrySeq: Long = 0L,
     ): PollResult {
         val req = JSONObject().apply {
             put("active_session", activeSession)
@@ -99,6 +102,8 @@ class RelayClient(
             put("supports_v2", true)
             if (includeAll) put("include_all", true)
             if (forceRefresh) put("force_refresh", true)
+            if (!forceRefresh && lastSeq > 0L) put("last_seq", lastSeq)
+            if (!forceRefresh && lastTelemetrySeq > 0L) put("last_telemetry_seq", lastTelemetrySeq)
         }
         val res = postJson("/api/client/poll", req)
         val availArr = res.optJSONArray("available_sessions")
@@ -151,8 +156,11 @@ class RelayClient(
             agentLagMs = res.optLong("agent_lag_ms", 0L),
             screenEnc = res.optString("screen_enc", ""),
             screenSeq = res.optLong("screen_seq", 0L),
+            screenUnchanged = res.optBoolean("screen_unchanged", false),
             pendingCmds = res.optInt("pending_cmds", 0),
             telemetryEnc = res.optString("telemetry_enc", ""),
+            telemetrySeq = res.optLong("telemetry_seq", 0L),
+            telemetryUnchanged = res.optBoolean("telemetry_unchanged", false),
             ackedCmdIds = ackList,
             knownNodes = nodesList,
             allScreens = allMap,

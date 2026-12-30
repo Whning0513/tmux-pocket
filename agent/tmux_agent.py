@@ -32,6 +32,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -219,6 +220,87 @@ _LONG_RULE_RE = re.compile(r"^([ \t]*)([─━═\-–—_=~]{10,})([ \t]*)$")
 _INLINE_HLINE_RE = re.compile(r"([─━═\-–—_=~])\1{9,}")
 _BADGE_ERROR_RE = re.compile(r"(CUDA out of memory|\bOOM\b|Traceback \(most recent call last\)|\bFATAL\b|RuntimeError:|Exception:|显存不足|失败退出)", re.IGNORECASE)
 _BADGE_DONE_RE = re.compile(r"(ALL TESTS PASSED|全部完赛|已全部跑完|V2_BATCH_DONE|已推送到远端|completed with 'success')", re.IGNORECASE)
+_AGY_FOOTER_RE = re.compile(r"\?\s*for\s+shortcuts", re.IGNORECASE)
+_AGY_RULE_RE = re.compile(r"^[─━═\-–—]{10,}$")
+_AGY_PROMPT_RE = re.compile(r"^[>❯](?:\s.*)?$")
+_AGY_BUSY_RE = re.compile(
+    r"(esc\s+to\s+(?:interrupt|cancel)|ctrl\+c\s+to\s+cancel|Thinking\.\.\.|Working\.\.\.|Loading\.\.\.|Generating\.\.\.|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+\S)",
+    re.IGNORECASE,
+)
+_AGY_NONZERO_BG_RE = re.compile(
+    r"(/tasks\b|[1-9]\d*\s*(?:task\(s\)|tasks?\b|background\s+shells?|bg\s+shells?|shells?\b|hooks?\b|timers?\b|crons?\b|subagents?\b|agents?\b|jobs?\b))",
+    re.IGNORECASE,
+)
+_AGY_ZERO_ONLY_RE = re.compile(
+    r"^(?:[●•·]\s*)?0\s*(?:background\s+shells?|bg\s+shells?|shells?|tasks?|task\(s\)|hooks?|timers?|crons?)\s*$",
+    re.IGNORECASE,
+)
+_AGY_BG_ITEM_RE = re.compile(
+    r"(\bcron\b|\btimer\b|\bhook\b|\brunning\b|\bbackground\b|\bwatching\b|\bscheduled\b|\bshell\b|\bsubagent\b|\btask\b|^[●⏺◉•]\s*\[)",
+    re.IGNORECASE,
+)
+
+
+def classify_session_status(plain_tail: str) -> str:
+    """Classify a tmux pane tail into: 'idle_star' (AGY 大停), 'error', 'done', or 'normal'."""
+    raw_lines = [ln.rstrip() for ln in plain_tail.replace("\r\n", "\n").splitlines()]
+    while raw_lines and not raw_lines[-1].strip():
+        raw_lines.pop()
+    if not raw_lines:
+        return "normal"
+
+    bottom = raw_lines[-12:]
+    footer_idx = -1
+    for i in range(len(bottom) - 1, -1, -1):
+        if _AGY_FOOTER_RE.search(bottom[i]):
+            footer_idx = i
+            break
+
+    if footer_idx >= 0:
+        footer_line = bottom[footer_idx]
+        above_footer = "\n".join(bottom[max(0, footer_idx - 6) : footer_idx + 1])
+        if _AGY_BUSY_RE.search(above_footer):
+            return "normal"
+        if _AGY_NONZERO_BG_RE.search(footer_line):
+            return "normal"
+
+        prompt_idx = -1
+        for i in range(footer_idx - 1, -1, -1):
+            st = bottom[i].strip()
+            if _AGY_PROMPT_RE.match(st):
+                prompt_idx = i
+                break
+
+        below_box_lines: List[str] = []
+        if prompt_idx >= 0:
+            scan_start = prompt_idx + 1
+            if scan_start < footer_idx and _AGY_RULE_RE.match(bottom[scan_start].strip()):
+                scan_start += 1
+            for j in range(scan_start, footer_idx):
+                st = bottom[j].strip()
+                if not st or _AGY_RULE_RE.match(st):
+                    continue
+                below_box_lines.append(st)
+        else:
+            for j in range(max(0, footer_idx - 4), footer_idx):
+                st = bottom[j].strip()
+                if st and _AGY_BG_ITEM_RE.search(st):
+                    below_box_lines.append(st)
+
+        if below_box_lines:
+            non_zero_below = [ln for ln in below_box_lines if not _AGY_ZERO_ONLY_RE.match(ln)]
+            if non_zero_below:
+                return "normal"
+
+        if prompt_idx >= 0:
+            return "idle_star"
+        return "normal"
+
+    if _BADGE_ERROR_RE.search(plain_tail):
+        return "error"
+    if _BADGE_DONE_RE.search(plain_tail):
+        return "done"
+    return "normal"
 
 
 def query_gpu_stats() -> List[dict]:
@@ -543,6 +625,12 @@ class TmuxPocketAgent:
         self._last_ok_mono = self._start_mono
         self._last_change_mono = self._start_mono
         self._last_telemetry_mono = 0.0
+        self._telemetry_lock = threading.Lock()
+        self._latest_telemetry_json = ""
+        self._latest_telemetry_seq = 0
+        self._sent_telemetry_seq = 0
+        self._telemetry_wake = threading.Event()
+        self._telemetry_thread: Optional[threading.Thread] = None
 
     def _current_sessions(self) -> List[str]:
         base = ["0", "1", "2", "3", "4", "5", "6", "7"]
@@ -623,11 +711,15 @@ class TmuxPocketAgent:
         return executed
 
     def _emit_webhook(self, session: str, status: str) -> None:
-        """Pluggable webhook hook for error/done transitions (no-op unless NOTIFY_WEBHOOK is set)."""
+        """Pluggable webhook hook for idle_star/error/done transitions (no-op unless NOTIFY_WEBHOOK is set)."""
         if not self.notify_webhook:
             return
         try:
-            label = "异常告警" if status == "error" else "任务完赛"
+            label = {
+                "idle_star": "AGY 大停（无后台任务）",
+                "error": "异常告警",
+                "done": "任务完赛",
+            }.get(status, status)
             body = json.dumps(
                 {
                     "node_id": self.node_id,
@@ -649,7 +741,7 @@ class TmuxPocketAgent:
             logging.debug("Webhook notify failed: %s", exc)
 
     def _scan_session_meta(self, available: List[str]) -> Dict[str, dict]:
-        """Lightweight tail scan of live tmux sessions for non-active tab badges."""
+        """Lightweight tail scan of live tmux sessions for tab status badges (incl. AGY 大停)."""
         meta: Dict[str, dict] = {}
         live = set(list_tmux_sessions())
         for s in available:
@@ -658,18 +750,45 @@ class TmuxPocketAgent:
             tail = capture_tmux_pane(s, lines=25)
             plain = _strip_ansi(tail)
             h = hashlib.sha256(plain.encode("utf-8")).hexdigest()[:12]
-            status = "normal"
-            if _BADGE_ERROR_RE.search(plain):
-                status = "error"
-            elif _BADGE_DONE_RE.search(plain):
-                status = "done"
+            status = classify_session_status(plain)
             prev_status = self._last_session_status.get(s)
-            if prev_status is not None and status != prev_status and status in ("error", "done"):
+            if prev_status is not None and status != prev_status and status in ("idle_star", "error", "done"):
                 self._emit_webhook(s, status)
             self._last_session_status[s] = status
             meta[s] = {"hash": h, "status": status}
             self._last_tail_hashes[s] = h
         return meta
+
+    def _refresh_telemetry_snapshot(self) -> None:
+        """Compute GPU + session status telemetry off the hot sync path."""
+        try:
+            available = self._current_sessions()
+            gpus = query_gpu_stats()
+            session_meta = self._scan_session_meta(available)
+            payload = json.dumps({"gpus": gpus, "sessions": session_meta}, ensure_ascii=False)
+            with self._telemetry_lock:
+                if payload != self._latest_telemetry_json or self._latest_telemetry_seq == 0:
+                    self._latest_telemetry_json = payload
+                    self._latest_telemetry_seq += 1
+        except Exception as exc:
+            logging.debug("Background telemetry refresh failed: %s", exc)
+
+    def _telemetry_worker(self) -> None:
+        while self._running:
+            if self.viewer_online:
+                self._refresh_telemetry_snapshot()
+                self._telemetry_wake.wait(timeout=4.0)
+                self._telemetry_wake.clear()
+            else:
+                self._telemetry_wake.wait(timeout=2.0)
+                self._telemetry_wake.clear()
+
+    def _ensure_telemetry_thread(self) -> None:
+        if self._telemetry_thread is None or not self._telemetry_thread.is_alive():
+            self._telemetry_thread = threading.Thread(
+                target=self._telemetry_worker, name="telemetry-worker", daemon=True
+            )
+            self._telemetry_thread.start()
 
     def _capture_if_changed(self, session: str, force: bool = False) -> Optional[str]:
         screen_text = capture_tmux_pane(session, self.capture_lines)
@@ -725,15 +844,14 @@ class TmuxPocketAgent:
                     if bg_enc:
                         body["screens_enc"] = {bg_sess: bg_enc}
 
-            # Throttle GPU + multi-session badge telemetry to once every 4s for low overhead
-            if now_mono - self._last_telemetry_mono >= 4.0:
+            # Attach latest background-computed GPU + session badge telemetry (0ms on hot path)
+            with self._telemetry_lock:
+                tel_seq = self._latest_telemetry_seq
+                tel_json = self._latest_telemetry_json
+            if tel_json and (tel_seq != self._sent_telemetry_seq or now_mono - self._last_telemetry_mono >= 20.0):
+                self._sent_telemetry_seq = tel_seq
                 self._last_telemetry_mono = now_mono
-                gpus = query_gpu_stats()
-                session_meta = self._scan_session_meta(available)
-                body["telemetry_enc"] = self.cipher.encrypt_text(
-                    json.dumps({"gpus": gpus, "sessions": session_meta}, ensure_ascii=False),
-                    compress=self._use_v2,
-                )
+                body["telemetry_enc"] = self.cipher.encrypt_text(tel_json, compress=self._use_v2)
 
         if content_changed:
             self._last_change_mono = now_mono
@@ -763,6 +881,7 @@ class TmuxPocketAgent:
         if self.viewer_online and not was_online:
             self._need_preload_all = True
             self._last_change_mono = now_mono
+            self._telemetry_wake.set()
             return True, 0.05, executed
         if self.viewer_online and (session_changed or need_refresh):
             self._last_hashes.pop(self.active_session, None)
@@ -771,7 +890,7 @@ class TmuxPocketAgent:
         if executed > 0:
             self._last_hashes.pop(self.active_session, None)
             self._last_change_mono = now_mono
-            return self.viewer_online, 0.35, executed
+            return self.viewer_online, 0.15, executed
 
         if self.viewer_online:
             burst = (now_mono - self._last_change_mono) < 20.0
@@ -785,6 +904,7 @@ class TmuxPocketAgent:
             self.relay_url,
             ",".join(self._current_sessions()),
         )
+        self._ensure_telemetry_thread()
         next_sleep = 0.0
         while self._running:
             if next_sleep > 0:

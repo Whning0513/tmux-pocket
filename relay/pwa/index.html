@@ -231,6 +231,21 @@
     .tab-badge.updated { background: var(--accent); }
     .tab-badge.done { background: var(--green); }
     .tab-badge.error { background: var(--red); box-shadow: 0 0 5px var(--red); }
+    .tab-badge.idle_star {
+      top: 1px;
+      right: 2px;
+      width: auto;
+      height: auto;
+      background: transparent;
+      color: #f2c94c;
+      font-size: 10px;
+      line-height: 1;
+      text-shadow: 0 0 5px rgba(242, 201, 76, 0.65);
+    }
+    :root[data-theme="daylight"] .tab-badge.idle_star {
+      color: #b45309;
+      text-shadow: none;
+    }
     .tab-btn.active {
       background: var(--accent-bg);
       border-color: var(--accent);
@@ -299,6 +314,8 @@
       user-select: text;
       -webkit-user-select: text;
       -webkit-overflow-scrolling: touch;
+      contain: layout style;
+      will-change: scroll-position;
     }
     .terminal.nowrap { overflow-x: auto; }
 
@@ -340,6 +357,8 @@
       display: flex;
       align-items: flex-start;
       min-height: 1.35em;
+      content-visibility: auto;
+      contain-intrinsic-size: auto 18px;
     }
     .t-gutter {
       width: 32px;
@@ -1518,8 +1537,11 @@
     let tabPage = 0; // 0 -> 0..3, 1 -> 4..7, ...
     let activeSession = "0";
     let screenCache = new Map(); // session -> { text, seq, scrollTop }
-    let sessionBadges = {};      // session -> "updated" | "done" | "error"
+    let sessionBadges = {};      // session -> "idle_star" | "updated" | "done" | "error"
     let seenTailHashes = {};     // session -> hash
+    let lastTelemetrySeq = 0;
+    let lastTelemetryEnc = "";
+    let lastRenderedKey = "";
     let latestGpus = [];
     let knownNodes = [];
     let pendingCmdIds = new Set();
@@ -1624,7 +1646,7 @@
         autoStick = false;
         elFabBottom.classList.add("show");
       }
-    });
+    }, { passive: true });
 
     // Click line-number gutter -> copy from that line to end
     elTerminal.addEventListener("click", async (e) => {
@@ -1682,7 +1704,11 @@
       const entry = screenCache.get(activeSession);
       const shouldStick = !restoreSavedScroll && !searchQuery && (autoStick || isNearBottom());
       if (entry && entry.text) {
-        patchTerminalDom(elTerminal, entry.text);
+        const renderKey = `${activeSession}:${entry.seq}`;
+        if (renderKey !== lastRenderedKey) {
+          patchTerminalDom(elTerminal, entry.text);
+          lastRenderedKey = renderKey;
+        }
         if (searchQuery) applySearchHighlights();
         if (restoreSavedScroll && typeof entry.scrollTop === "number") {
           elTerminal.scrollTop = entry.scrollTop;
@@ -1692,6 +1718,7 @@
           requestAnimationFrame(scrollToBottom);
         }
       } else {
+        lastRenderedKey = "";
         elTerminal.innerHTML = `<div class="t-line"><span class="t-gutter">·</span><span class="t-content">[等待节点 ${escapeHtml(config.nodeId)} 推送 Session ${escapeHtml(activeSession)} 画面...]</span></div>`;
       }
     }
@@ -1721,8 +1748,11 @@
         btn.type = "button";
         btn.className = "tab-btn" + (sess === activeSession ? " active" : "");
         const alias = config.aliases[sess] || "";
-        const badge = sess !== activeSession ? (sessionBadges[sess] || "") : "";
-        const badgeHtml = badge ? `<span class="tab-badge ${badge}"></span>` : "";
+        const rawBadge = sessionBadges[sess] || "";
+        const badge = rawBadge === "idle_star" ? "idle_star" : (sess !== activeSession ? rawBadge : "");
+        const badgeHtml = badge === "idle_star"
+          ? `<span class="tab-badge idle_star" title="AGY 大停（无后台任务）">★</span>`
+          : (badge ? `<span class="tab-badge ${badge}"></span>` : "");
         btn.innerHTML = `${badgeHtml}<span class="tab-num">${escapeHtml(sess)}</span><span class="tab-sub">${escapeHtml(alias)}</span>`;
 
         let pressTimer = null;
@@ -1831,6 +1861,7 @@
         return;
       }
       const reqSession = activeSession;
+      const curCached = screenCache.get(reqSession);
       try {
         const data = await apiFetch("/api/client/poll", {
           active_session: reqSession,
@@ -1838,6 +1869,8 @@
           include_all: requestAll || !hasPreloadedAll,
           force_refresh: forceRefresh,
           supports_v2: typeof DecompressionStream !== "undefined",
+          last_seq: (!forceRefresh && curCached) ? Number(curCached.seq || 0) : 0,
+          last_telemetry_seq: forceRefresh ? 0 : lastTelemetrySeq,
         });
         consecutivePollErrors = 0;
         setBanner("");
@@ -1861,8 +1894,10 @@
           }
         }
 
-        // Decrypt GPU + non-active tab badge telemetry
-        if (data.telemetry_enc) {
+        // Decrypt GPU + tab badge telemetry (skip when relay marks unchanged or payload identical)
+        if (data.telemetry_seq) lastTelemetrySeq = Number(data.telemetry_seq);
+        if (data.telemetry_enc && !data.telemetry_unchanged && data.telemetry_enc !== lastTelemetryEnc) {
+          lastTelemetryEnc = data.telemetry_enc;
           try {
             const tel = JSON.parse(await cipher.decryptText(data.telemetry_enc));
             if (Array.isArray(tel.gpus)) {
@@ -1883,12 +1918,36 @@
               for (const [s, info] of Object.entries(tel.sessions)) {
                 const h = info && info.hash ? String(info.hash) : "";
                 const st = info && info.status ? String(info.status) : "normal";
+                const prevBadge = sessionBadges[s] || "";
+                const prevH = seenTailHashes[s];
+
+                if (st === "idle_star") {
+                  seenTailHashes[s] = h;
+                  if (prevBadge !== "idle_star") {
+                    sessionBadges[s] = "idle_star";
+                    badgeChanged = true;
+                    if (prevH !== undefined && s !== activeSession) {
+                      const msg = `★ Session ${s} 已大停（无后台任务）`;
+                      showToast(msg);
+                      if ("Notification" in window && Notification.permission === "granted") {
+                        try { new Notification(`tmux-pocket · Session ${s}`, { body: "AGY 已大停（无后台任务）" }); } catch (_) {}
+                      }
+                    }
+                  }
+                  continue;
+                }
+
+                // Clear idle_star immediately once session resumes running or gains bg tasks
+                if (prevBadge === "idle_star") {
+                  delete sessionBadges[s];
+                  badgeChanged = true;
+                }
+
                 if (s === activeSession) {
                   seenTailHashes[s] = h;
                   if (sessionBadges[s]) { delete sessionBadges[s]; badgeChanged = true; }
                   continue;
                 }
-                const prevH = seenTailHashes[s];
                 if (prevH === undefined) {
                   seenTailHashes[s] = h;
                 } else if (prevH !== h) {
@@ -2001,7 +2060,7 @@
 
       activeSession = session;
       lastActivityMs = Date.now();
-      delete sessionBadges[session];
+      if (sessionBadges[session] !== "idle_star") delete sessionBadges[session];
       const idx = availableSessions.indexOf(session);
       if (idx >= 0) tabPage = Math.floor(idx / 4);
       renderSessionTabs();
@@ -2045,7 +2104,7 @@
         if (type === "text") showToast(formatPreviewToast("已发送成功", payload));
         else if (type === "new_session") showToast(`已请求新建 Session ${payload}`);
         else showToast(`已发送按键：${payload}`);
-        setTimeout(() => { pollOnce(false, type === "new_session"); schedulePoll(); }, 700);
+        setTimeout(() => { pollOnce(false, type === "new_session"); schedulePoll(); }, 450);
         return true;
       } catch (err) {
         showToast("发送失败（内容已保留）: " + (err.message || err));

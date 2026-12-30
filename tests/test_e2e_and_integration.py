@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "agent"))
 
-from tmux_agent import E2ECipher, TmuxPocketAgent, capture_tmux_pane  # noqa: E402
+from tmux_agent import E2ECipher, TmuxPocketAgent, capture_tmux_pane, classify_session_status  # noqa: E402
 
 GOLDEN_PSK = "pocket-secret-密钥-2026!"
 GOLDEN_PLAINTEXT = "你好 tmux-pocket! ⏺ Loss=0.1234\nLine 2"
@@ -103,6 +103,55 @@ def test_python_and_js_crypto() -> None:
         f"[PASS] Python <-> Web Crypto bidirectional E2E v1 & v2(zlib) verified "
         f"({len(v1_tok)}B -> {len(v2_tok)}B)."
     )
+
+
+def test_agy_idle_star_classifier() -> None:
+    # 1. Pure AGY 大停 (even if report mentions ImportError -> must NOT be red error!)
+    agy_stalled = "\n".join([
+        "  • 0/191 contributes 来自超时/崩溃/ImportError",
+        "──────────────────────────────",
+        ">",
+        "──────────────────────────────",
+        "? for shortcuts                                         auto · Gemini Neon · high",
+    ])
+    assert classify_session_status(agy_stalled) == "idle_star"
+
+    # 2. AGY with explicit 0 background shells -> still 大停
+    agy_zero_bg = "\n".join([
+        "  Done.",
+        "──────────────────────────────",
+        ">",
+        "──────────────────────────────",
+        "  0 background shells",
+        "? for shortcuts                                         auto · Gemini Neon · high · 0 task(s)",
+    ])
+    assert classify_session_status(agy_zero_bg) == "idle_star"
+
+    # 3. AGY with cron/timer below input box & 1 task(s) -> NOT 大停
+    agy_cron = "\n".join([
+        "  等待下轮巡检",
+        "──────────────────────────────",
+        ">",
+        "──────────────────────────────",
+        "  ● [15:32:39] cron (every hour) running",
+        "──────────────────────────────",
+        "? for shortcuts                    auto · Gemini Carbon · high · 1 task(s) · /tasks",
+    ])
+    assert classify_session_status(agy_cron) == "normal"
+
+    # 4. AGY actively loading/streaming -> NOT 大停
+    agy_busy = "\n".join([
+        "⣯ Loading...",
+        "──────────────────────────────",
+        ">",
+        "──────────────────────────────",
+        "esc to cancel                                           auto · Gemini Carbon · high",
+    ])
+    assert classify_session_status(agy_busy) == "normal"
+
+    # 5. Non-AGY raw terminal OOM -> error
+    assert classify_session_status("RuntimeError: CUDA out of memory") == "error"
+    print("[PASS] AGY idle_star (大停) classifier verified across all 5 cases.")
 
 
 def test_relay_and_agent_integration() -> None:
@@ -187,6 +236,25 @@ def test_relay_and_agent_integration() -> None:
         viewer_online, _, _ = agent.sync_once(force_capture=True)
         assert viewer_online is True and agent._use_v2 is True
 
+        # 5b. Conditional delta poll with matching last_seq -> screen_unchanged=True & empty screen_enc
+        code, fresh_poll = http_json(
+            f"{base_url}/api/client/poll?node_id={node_id}",
+            {"active_session": "0", "extend_viewer": True, "supports_v2": True},
+            token=relay_token,
+        )
+        assert code == 200 and fresh_poll["screen_seq"] > 0
+        code, delta_poll = http_json(
+            f"{base_url}/api/client/poll?node_id={node_id}",
+            {
+                "active_session": "0",
+                "extend_viewer": True,
+                "supports_v2": True,
+                "last_seq": fresh_poll["screen_seq"],
+            },
+            token=relay_token,
+        )
+        assert code == 200 and delta_poll["screen_unchanged"] is True and delta_poll["screen_enc"] == ""
+
         # 6. Switch session to "3" (or test non-existent session friendly message)
         missing_msg = capture_tmux_pane("__nonexistent_tmux_pocket_session__")
         assert "未运行" in missing_msg, f"Unexpected missing session output: {missing_msg!r}"
@@ -237,5 +305,6 @@ def test_relay_and_agent_integration() -> None:
 
 if __name__ == "__main__":
     test_python_and_js_crypto()
+    test_agy_idle_star_classifier()
     test_relay_and_agent_integration()
     print("[ALL TESTS PASSED]")

@@ -94,6 +94,7 @@ class RelayStore:
                 "force_refresh_until": 0.0,
                 "agent_last_seen": 0.0,
                 "telemetry_enc": "",
+                "telemetry_seq": 0,
                 "acked_cmd_ids": [],
                 "sessions": {
                     s: {"screen_enc": "", "updated_at": 0.0, "seq": 0}
@@ -143,6 +144,7 @@ class RelayStore:
             telemetry_enc = body.get("telemetry_enc")
             if isinstance(telemetry_enc, str) and len(telemetry_enc) > 0:
                 node["telemetry_enc"] = telemetry_enc
+                node["telemetry_seq"] = max(int(node.get("telemetry_seq", 0)) + 1, now_ms)
 
             ack_ids = body.get("ack_cmd_ids")
             if isinstance(ack_ids, list):
@@ -205,6 +207,22 @@ class RelayStore:
                         }
                     )
 
+            last_seq = int(body.get("last_seq") or 0)
+            last_tel_seq = int(body.get("last_telemetry_seq") or 0)
+            screen_unchanged = (
+                not body.get("force_refresh")
+                and last_seq > 0
+                and sess["seq"] > 0
+                and sess["seq"] == last_seq
+            )
+            tel_seq = int(node.get("telemetry_seq") or 0)
+            tel_unchanged = (
+                not body.get("force_refresh")
+                and last_tel_seq > 0
+                and tel_seq > 0
+                and tel_seq == last_tel_seq
+            )
+
             resp: Dict[str, Any] = {
                 "ok": True,
                 "server_time": now,
@@ -215,10 +233,13 @@ class RelayStore:
                 "agent_last_seen": last_seen,
                 "agent_online": last_seen > 0 and (now - last_seen) < AGENT_ONLINE_THRESHOLD_SECONDS,
                 "agent_lag_ms": round(lag_ms),
-                "screen_enc": sess["screen_enc"],
+                "screen_enc": "" if screen_unchanged else sess["screen_enc"],
+                "screen_unchanged": screen_unchanged,
                 "screen_updated_at": sess["updated_at"],
                 "screen_seq": sess["seq"],
-                "telemetry_enc": node["telemetry_enc"],
+                "telemetry_enc": "" if tel_unchanged else node["telemetry_enc"],
+                "telemetry_seq": tel_seq,
+                "telemetry_unchanged": tel_unchanged,
                 "acked_cmd_ids": list(node["acked_cmd_ids"]),
                 "known_nodes": known_nodes,
                 "pending_cmds": len(node["cmd_queue"]),
